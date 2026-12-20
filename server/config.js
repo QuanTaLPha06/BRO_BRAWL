@@ -71,4 +71,16 @@ const ROULETTE_WEAPONS = {
   precision:   { name: 'ROULETTE RAPIER',  color: '#f2f2f2', ability: 'Pinpoint Thrust', object: 'Rapier' },
 };
 
-module.exports = { HEROES, ARCHETYPES, GAME, ROULETTE_WEAPONS };
+// Weapon attack (key F) per archetype. Fixed server-side numbers; the AI never sets these.
+const WEAPON_ATTACKS = {
+  heavy_melee: { type: 'aoe', dmg: 22, radius: 3.0, cd: 6, knock: 9, delay: 0.2, icon: '🔨' },
+  light_melee: { type: 'flurry', dmg: 6, hits: 4, interval: 0.1, range: 2.4, arc: 1.8, cd: 5, knock: 1.5, icon: '🗡' },
+  projectile:  { type: 'projectile', dmg: 16, speed: 20, radius: 0.6, life: 0.9, cd: 4, knock: 5, icon: '🎯' },
+  energy:      { type: 'projectile', dmg: 22, speed: 26, radius: 0.7, life: 0.8, cd: 6, knock: 6, icon: '⚡' },
+  sonic:       { type: 'aoe', dmg: 14, radius: 4.2, cd: 6, knock: 12, delay: 0, icon: '🔊' },
+  shield:      { type: 'shield', heal: 10, dur: 2.0, cd: 9, icon: '🛡' },
+  gravity:     { type: 'aoe', dmg: 12, radius: 4.5, cd: 7, knock: -8, slow: 1.5, delay: 0.1, icon: '🌀' },
+  precision:   { type: 'projectile', dmg: 24, speed: 32, radius: 0.4, life: 0.7, cd: 6, knock: 4, icon: '📍' },
+};
+
+module.exports = { HEROES, ARCHETYPES, GAME, ROULETTE_WEAPONS, WEAPON_ATTACKS };

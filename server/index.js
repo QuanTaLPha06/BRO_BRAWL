@@ -3,7 +3,7 @@ const path = require('path');
 const http = require('http');
 const express = require('express');
 const { Server } = require('socket.io');
-const { HEROES, ARCHETYPES, GAME } = require('./config');
+const { HEROES, ARCHETYPES, GAME, WEAPON_ATTACKS } = require('./config');
 const { Room, Player, makeCode, sanitizeName, DT } = require('./game');
 const { SwarmBot } = require('./bot');
 const { forgeRouter, getWeapon: getGeminiWeapon } = require('./forge');
@@ -56,7 +56,7 @@ function sendJoined(socket, room, p) {
 }
 
 io.on('connection', (socket) => {
-  socket.emit('config', { heroes: HEROES, archetypes: ARCHETYPES, game: GAME });
+  socket.emit('config', { heroes: HEROES, archetypes: ARCHETYPES, game: GAME, weaponAttacks: WEAPON_ATTACKS });
 
   // throttle per-socket messages (simple flood guard)
   let budget = 120;

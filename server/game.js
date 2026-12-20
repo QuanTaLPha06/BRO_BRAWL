@@ -1,11 +1,11 @@
 // Authoritative room + match simulation. Clients only send intents (move vector, jump, ability key).
 const crypto = require('crypto');
-const { HEROES, ARCHETYPES, GAME, ROULETTE_WEAPONS } = require('./config');
+const { HEROES, ARCHETYPES, GAME, ROULETTE_WEAPONS , WEAPON_ATTACKS } = require('./config');
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const DT = 1 / GAME.tickRate;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const ABILITY_KEYS = ['basic', 'q', 'e', 'r'];
+const ABILITY_KEYS = ['basic', 'q', 'e', 'r', 'f'];
 
 function makeCode(existing) {
   for (let i = 0; i < 1000; i++) {
@@ -68,7 +68,7 @@ class Player {
     this.kx = 0; this.kz = 0; // knockback velocity
     this.facing = slot === 0 ? 0 : Math.PI; // angle in XZ, 0 = +x
     this.input = { mx: 0, mz: 0, jump: false };
-    this.cds = { basic: 0, q: 0, e: 0, r: 0 };
+    this.cds = { basic: 0, q: 0, e: 0, r: 0, f: 0 };
     this.slowUntil = 0; this.shieldUntil = 0; this.rageUntil = 0; this.invulnUntil = 0;
     this.dash = null; // {vx, vz, until, dmg, hit}
     this.lockUntil = 0; // brief root during casts
@@ -302,7 +302,11 @@ class Room {
     const p = this.players.find(q => q.id === id);
     if (!p || this.status !== 'active' || !ABILITY_KEYS.includes(key)) return;
     if (p.hp <= 0 || p.cds[key] > 0 || this.t < p.lockUntil) return; // server-side cooldown validation
-    const def = HEROES[p.hero][key];
+    let def = HEROES[p.hero][key];
+    if (key === 'f') {
+      if (!p.weapon || !WEAPON_ATTACKS[p.weapon.archetype]) return; // weapon attack needs an equipped weapon
+      def = { ...WEAPON_ATTACKS[p.weapon.archetype], name: p.weapon.ability || p.weapon.name };
+    }
     const m = p.mods();
     p.cds[key] = def.cd * m.cdMul;
     if (key !== 'basic') { p.stats.skills++; }
@@ -524,7 +528,7 @@ class Room {
       ev: this.event ? { type: this.event.type, left: r(this.event.until - this.t) } : null,
       p: this.players.map(p => ({
         id: p.id, x: r(p.x), y: r(p.y), z: r(p.z), f: r(p.facing), hp: p.hp, mhp: p.maxHp,
-        cd: { basic: r(p.cds.basic), q: r(p.cds.q), e: r(p.cds.e), r: r(p.cds.r) },
+        cd: { basic: r(p.cds.basic), q: r(p.cds.q), e: r(p.cds.e), r: r(p.cds.r), f: r(p.cds.f) },
         sh: this.t < p.shieldUntil, rg: this.t < p.rageUntil, sl: this.t < p.slowUntil, iv: this.t < p.invulnUntil,
         mv: Math.hypot(p.input.mx, p.input.mz) > 0.1 || !!p.dash,
         la: p.lastAbility, lat: r(this.t - p.lastAbilityAt),

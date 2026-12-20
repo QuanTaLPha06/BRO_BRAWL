@@ -265,6 +265,7 @@ socket.on('weapons', (map) => {
     p.weapon = map[p.id] || null;
     safe('setWeapon', p.id, p.weapon);
   }
+  refreshWeaponSlot();
   if (lastState) updateHud(lastState);
   else match.players.forEach((p, i) => { const el = $('hudP' + i)?.querySelector('.status'); if (el) el.textContent = p.weapon ? '🗡 ' + p.weapon.name : ''; });
 });
@@ -431,8 +432,19 @@ function buildHud() {
   const h = CFG.heroes[me.hero];
   $('abilityBar').innerHTML = [['basic', 'J'], ['q', 'Q'], ['e', 'E'], ['r', 'R']].map(([k, key]) =>
     `<div class="ab" id="ab-${k}"><span class="key">${key}</span><span class="icon">${ICONS[h[k].type] || '✦'}</span>${h[k].name}<div class="cdv"></div><div class="cdt"></div></div>`).join('');
+  refreshWeaponSlot();
   $('swarmTag').classList.remove('on');
   $('timer').textContent = CFG.game.roundTime;
+}
+
+function refreshWeaponSlot() {
+  const bar = $('abilityBar'); if (!bar || !match) return;
+  $('ab-f')?.remove();
+  const me = match.players.find(p => p.id === you);
+  const w = me && me.weapon;
+  if (!w) return;
+  const wa = (CFG.weaponAttacks || {})[w.archetype] || {};
+  bar.insertAdjacentHTML('beforeend', `<div class="ab ab-weapon" id="ab-f" style="border-color:${esc(w.color)};box-shadow:0 0 18px ${esc(w.color)}"><span class="key">F</span><span class="icon">${wa.icon || '🗡'}</span>${esc(w.name)}<div class="cdv"></div><div class="cdt"></div></div>`);
 }
 
 function pop(el) { el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
@@ -458,10 +470,12 @@ function updateHud(st) {
   const me = st.p.find(p => p.id === you);
   if (me) {
     const h = CFG.heroes[match.players.find(p => p.id === you).hero];
-    for (const k of ['basic', 'q', 'e', 'r']) {
+    for (const k of ['basic', 'q', 'e', 'r', 'f']) {
       const el = $('ab-' + k); if (!el) continue;
-      const cd = me.cd[k];
-      el.querySelector('.cdv').style.height = cd > 0 ? Math.min(100, cd / h[k].cd * 100) + '%' : '0';
+      const cd = me.cd[k] || 0;
+      const myW = match.players.find(p => p.id === you).weapon;
+      const maxCd = k === 'f' ? ((CFG.weaponAttacks || {})[myW?.archetype]?.cd || 1) : h[k].cd;
+      el.querySelector('.cdv').style.height = cd > 0 ? Math.min(100, cd / maxCd * 100) + '%' : '0';
       el.querySelector('.cdt').textContent = cd > 0.05 && k !== 'basic' ? Math.ceil(cd) : '';
       el.classList.toggle('ready', cd <= 0);
     }
@@ -470,7 +484,7 @@ function updateHud(st) {
 
 // ---------- input ----------
 const KEYMAP = { KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', Space: 'jump' };
-const ABILITY = { KeyJ: 'basic', KeyQ: 'q', KeyE: 'e', KeyR: 'r', KeyK: 'q', KeyL: 'e' };
+const ABILITY = { KeyJ: 'basic', KeyQ: 'q', KeyE: 'e', KeyR: 'r', KeyK: 'q', KeyL: 'e', KeyF: 'f' };
 const inMatch = () => match && document.querySelector('.screen.active')?.id === 'hud' && !settingsOpen() && !$('reconnectOverlay').classList.contains('on');
 
 window.addEventListener('keydown', (e) => {
