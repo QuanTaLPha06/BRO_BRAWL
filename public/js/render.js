@@ -7,16 +7,19 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { buildArena } from './render-arena.js';
+import { buildArena, DEFAULT_OBSTACLES } from './render-arena.js';
 import { buildHero, animateHero, setGhost, HERO_FX_COLOR, HERO_ABIL } from './render-heroes.js';
 import { buildWeapon } from './render-weapons.js';
 import { createFx, makeFresnelMat } from './render-fx.js';
 import { canvasTex, disposeObject } from './render-util.js';
 
 const ARENA_R = 13;
-const BASE_FOV = 46;
+const BASE_FOV = 48;
 const HERO_SPEED = { rex: 5.4, nova: 7.4, zen: 6.1 };
 const SLOT_COLORS = ['#ff5a3a', '#3ab8ff'];
+// Cached horizontal camera basis (forward/right) so main.js maps WASD relative to the third-person view
+const camBasis = { fx: 0, fz: -1, rx: 1, rz: 0 };
+let camAxisX = 1, camAxisZ = 0; // smoothed opponent direction to avoid spinning when fighters overlap
 
 let renderer, scene, camera, composer, bloomPass, renderPass, sun, hemi, rimLight, arena, fx, envRT;
 let clock;
@@ -137,7 +140,7 @@ function labelSprite(text, color) {
     g.fillStyle = '#fff'; g.fillText(text, w / 2, 50);
   });
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true, toneMapped: false }));
-  s.scale.set(3.4, 0.75, 1); s.renderOrder = 15;
+  s.scale.set(2.1, 0.46, 1); s.renderOrder = 15;
   return s;
 }
 function dcSprite() {
@@ -215,6 +218,10 @@ export function setLocalInput(mx, mz, speed) {
   if (Math.hypot(localInput.mx, localInput.mz) > 0.1) localInput.movedAt = localInput.at;
 }
 
+export function getCameraBasis() {
+  return { fx: camBasis.fx, fz: camBasis.fz, rx: camBasis.rx, rz: camBasis.rz };
+}
+
 export function setLowGravity(on) {
   lowGrav = !!on;
   if (on) setChaos('lowgrav'); else if (chaosType === 'lowgrav') setChaos(null);
@@ -282,6 +289,18 @@ function predictLocal(F, dt, now) {
   P.x += cx; P.z += cz; P.cx -= cx; P.cz -= cz;
   for (const h of P.hist) { h.x += cx; h.z += cz; }
   if (l <= 0.1 && now - localInput.movedAt > 300) { const k = 1 - Math.exp(-6 * dt); P.x += (tg.x - P.x) * k; P.z += (tg.z - P.z) * k; }
+  // Match server-side obstacle collision for buttery-smooth zero-rubberband prediction
+  const bodyR = 0.52;
+  for (const ob of DEFAULT_OBSTACLES) {
+    if (F.cur.y >= ob.h - 0.18) continue;
+    const ox = P.x - ob.x, oz = P.z - ob.z;
+    const od = Math.hypot(ox, oz) || 0.001;
+    const minD = ob.r + bodyR;
+    if (od < minD) {
+      P.x = ob.x + (ox / od) * minD;
+      P.z = ob.z + (oz / od) * minD;
+    }
+  }
   const d = Math.hypot(P.x, P.z); if (d > ARENA_R) { P.x *= ARENA_R / d; P.z *= ARENA_R / d; }
   P.hist.push({ t: now, x: P.x, z: P.z });
   while (P.hist.length > 2 && now - P.hist[0].t > 700) P.hist.shift();
@@ -493,27 +512,82 @@ export function renderFrame() {
 let debugCam = null;
 export function debugCamera(pos, look) { debugCam = pos ? { pos: new THREE.Vector3(...pos), look: new THREE.Vector3(...look) } : null; }
 function updateCamera(dt, t, pts) {
-  if (debugCam) { camera.position.copy(debugCam.pos); camera.lookAt(debugCam.look); return; }
-  let tx = 0, tz = 0, spread = 8;
+  if (debugCam) {
+    camera.position.copy(debugCam.pos);
+    camera.lookAt(debugCam.look);
+    const fx = debugCam.look.x - debugCam.pos.x, fz = debugCam.look.z - debugCam.pos.z;
+    const fl = Math.hypot(fx, fz) || 1;
+    camBasis.fx = fx / fl; camBasis.fz = fz / fl;
+    camBasis.rx = -camBasis.fz; camBasis.rz = camBasis.fx;
+    return;
+  }
   const want = _v;
-  if (pts.length) {
+  const me = youId ? fighters.get(youId) : null;
+  let foe = null;
+  if (me) { for (const F of fighters.values()) if (F.id !== youId) { foe = F; break; } }
+
+  if (me && foe && !(koFocus && slowmoT > 0)) {
+    // Closer over-the-shoulder third-person duel camera (inspired by Broskis RTVIEW)
+    const dx = foe.cur.x - me.cur.x;
+    const dz = foe.cur.z - me.cur.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist > 0.9) {
+      const kAx = 1 - Math.exp(-7 * dt);
+      const nx = dx / dist, nz = dz / dist;
+      camAxisX += (nx - camAxisX) * kAx;
+      camAxisZ += (nz - camAxisZ) * kAx;
+      const al = Math.hypot(camAxisX, camAxisZ) || 1;
+      camAxisX /= al; camAxisZ /= al;
+    }
+    const ux = camAxisX, uz = camAxisZ;
+    const rx = -uz, rz = ux; // right vector on XZ plane
+
+    const camBack = Math.max(5.8, Math.min(8.4, 5.2 + dist * 0.22));
+    const camSide = 1.42;
+    let cx = me.cur.x - ux * camBack + rx * camSide;
+    let cz = me.cur.z - uz * camBack + rz * camSide;
+    let cy = 3.25 + me.cur.y * 0.45;
+    // Gently pull closer/higher if behind arena rim so view stays unobstructed
+    const cr = Math.hypot(cx, cz);
+    if (cr > 16.5) {
+      const pull = 16.5 / cr;
+      cx *= pull; cz *= pull;
+      cy += (cr - 16.5) * 0.35;
+    }
+    want.set(cx, Math.min(cy, 7.2), cz);
+    camera.position.lerp(want, 1 - Math.exp(-6.5 * dt));
+
+    const aimT = 0.62;
+    const lx = me.cur.x + dx * aimT;
+    const lz = me.cur.z + dz * aimT;
+    const ly = 1.42 + me.cur.y * 0.25 + foe.cur.y * 0.28;
+    camLook.lerp(_look.set(lx, ly, lz), 1 - Math.exp(-9.5 * dt));
+
+    // Update horizontal basis for camera-relative WASD input
+    camBasis.fx = ux; camBasis.fz = uz;
+    camBasis.rx = rx; camBasis.rz = rz;
+  } else if (pts.length) {
+    let tx = 0, tz = 0, spread = 8;
     for (const p of pts) { tx += p.x; tz += p.z; }
     tx /= pts.length; tz /= pts.length;
     if (pts.length === 2) spread = Math.hypot(pts[0].x - pts[1].x, (pts[0].z - pts[1].z) * 1.4);
-    let dist = Math.max(10.5, Math.min(24, 8 + spread * 0.95));
-    if (koFocus && slowmoT > 0) { tx += (koFocus.cur.x - tx) * 0.6; tz += (koFocus.cur.z - tz) * 0.6; dist *= 0.72; }
+    let dist = Math.max(8.5, Math.min(18, 6.2 + spread * 0.78));
+    if (koFocus && slowmoT > 0) { tx += (koFocus.cur.x - tx) * 0.65; tz += (koFocus.cur.z - tz) * 0.65; dist *= 0.65; }
     else if (slowmoT <= 0) koFocus = null;
-    want.set(tx * 0.88, 3.2 + dist * 0.58, tz * 0.8 + dist * 0.92);
-    camera.position.lerp(want, 1 - Math.exp(-3.2 * dt));
-    camLook.lerp(_look.set(tx * 0.92, 1.45, tz * 0.92 - 0.6), 1 - Math.exp(-5 * dt));
+    want.set(tx * 0.88, 2.8 + dist * 0.48, tz * 0.8 + dist * 0.85);
+    camera.position.lerp(want, 1 - Math.exp(-4.0 * dt));
+    camLook.lerp(_look.set(tx * 0.92, 1.42, tz * 0.92 - 0.3), 1 - Math.exp(-6.0 * dt));
+    camBasis.fx = 0; camBasis.fz = -1; camBasis.rx = 1; camBasis.rz = 0;
   } else {
-    want.set(Math.sin(t * 0.07) * 27, 11 + Math.sin(t * 0.13) * 1.5, Math.cos(t * 0.07) * 27);
+    // Menu / orbit showcase showing arena obstacles + lighting
+    want.set(Math.sin(t * 0.08) * 21, 8.8 + Math.sin(t * 0.14) * 1.2, Math.cos(t * 0.08) * 21);
     camera.position.lerp(want, 1 - Math.exp(-1.5 * dt));
-    camLook.lerp(_look.set(0, 1.5, 0), 1 - Math.exp(-3 * dt));
+    camLook.lerp(_look.set(0, 1.4, 0), 1 - Math.exp(-3 * dt));
+    camBasis.fx = 0; camBasis.fz = -1; camBasis.rx = 1; camBasis.rz = 0;
   }
   shake = Math.max(0, shake - dt * 1.8);
   fovPunch = Math.max(0, fovPunch - dt * 4.5);
-  const s = shake * shake * 0.6;
+  const s = shake * shake * 0.55;
   camera.lookAt(camLook.x + Math.sin(t * 61) * s, camLook.y + Math.sin(t * 53 + 1) * s, camLook.z + Math.sin(t * 47 + 2) * s * 0.5);
   const fov = BASE_FOV - fovPunch * 3.2;
   if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); updatePointScale(); }

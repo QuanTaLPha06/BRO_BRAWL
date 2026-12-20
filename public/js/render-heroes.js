@@ -59,7 +59,9 @@ function ensureUV(geo) {
 }
 
 function lathe(pts, segs = 16, phiStart = 0, phiLen = Math.PI * 2) {
-  const v = pts.map(([r, y]) => new THREE.Vector2(Math.max(0.001, r), y));
+  // LatheGeometry expects points ordered bottom-to-top (ascending Y); reverse if descending so normals face outward!
+  const ordered = pts.length >= 2 && pts[pts.length - 1][1] < pts[0][1] ? [...pts].reverse() : pts;
+  const v = ordered.map(([r, y]) => new THREE.Vector2(Math.max(0.001, r), y));
   return ensureUV(new THREE.LatheGeometry(v, segs, phiStart, phiLen));
 }
 
@@ -105,6 +107,98 @@ function makeShapeMesh(pts, depth, bevel = 0.01) {
   });
   geo.translate(0, 0, -depth / 2);
   return ensureUV(geo);
+}
+
+// ---------------- procedural PBR bump maps ----------------
+
+function fabricBumpTex() {
+  return canvasTex(128, 128, (g, w, h) => {
+    g.fillStyle = '#808080';
+    g.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 4) {
+      for (let x = 0; x < w; x += 4) {
+        const checker = ((x + y) / 4) % 2 === 0;
+        g.fillStyle = checker ? '#9a9a9a' : '#646464';
+        g.fillRect(x, y, 3, 2);
+        g.fillStyle = checker ? '#6c6c6c' : '#969696';
+        g.fillRect(x, y + 2, 3, 2);
+      }
+    }
+  }, false);
+}
+
+function leatherBumpTex() {
+  return canvasTex(128, 128, (g, w, h) => {
+    g.fillStyle = '#808080';
+    g.fillRect(0, 0, w, h);
+    let seed = 91;
+    const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    for (let i = 0; i < 650; i++) {
+      const v = 90 + Math.floor(rnd() * 80);
+      g.fillStyle = `rgb(${v},${v},${v})`;
+      g.beginPath();
+      g.arc(rnd() * w, rnd() * h, 1 + rnd() * 2.8, 0, Math.PI * 2);
+      g.fill();
+    }
+  }, false);
+}
+
+// Smooth averaged-normal inverted-hull ink outline (inspired by Broskis toon.ts) so heroes pop sharply in third-person.
+function makeOutlineMat() {
+  const m = new THREE.MeshBasicMaterial({ color: 0x160e26, side: THREE.BackSide, depthWrite: true });
+  m.userData.isOutline = true;
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uThick = { value: 0.014 };
+    sh.vertexShader = 'attribute vec3 outlineNormal;\nuniform float uThick;\n' +
+      sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n\ttransformed += outlineNormal * uThick;');
+  };
+  m.customProgramCacheKey = () => 'bb-hero-outline';
+  return m;
+}
+
+function attachOutlines(root, outlineMat) {
+  const targets = [];
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    if (o.material?.userData?.isOutline) return;
+    // Skip very bright emissive trims so neon glows remain crisp without black halos
+    if (o.material?.emissiveIntensity >= 0.85 && !o.material?.map) return;
+    if (o.material?.side === THREE.DoubleSide) return;
+    targets.push(o);
+  });
+  for (const m of targets) {
+    const g = m.geometry;
+    const pos = g.attributes.position;
+    if (!pos || pos.count > 2600) continue;
+    if (!g.attributes.normal) g.computeVertexNormals();
+    const nrm = g.attributes.normal;
+    if (!g.attributes.outlineNormal) {
+      const acc = new Map();
+      const keys = new Array(pos.count);
+      for (let i = 0; i < pos.count; i++) {
+        const k = `${Math.round(pos.getX(i) * 1000)}|${Math.round(pos.getY(i) * 1000)}|${Math.round(pos.getZ(i) * 1000)}`;
+        keys[i] = k;
+        let a = acc.get(k);
+        if (!a) { a = [0, 0, 0]; acc.set(k, a); }
+        a[0] += nrm.getX(i); a[1] += nrm.getY(i); a[2] += nrm.getZ(i);
+      }
+      const out = new Float32Array(pos.count * 3);
+      for (let i = 0; i < pos.count; i++) {
+        const a = acc.get(keys[i]);
+        const len = Math.hypot(a[0], a[1], a[2]) || 1;
+        out[i * 3] = a[0] / len; out[i * 3 + 1] = a[1] / len; out[i * 3 + 2] = a[2] / len;
+      }
+      g.setAttribute('outlineNormal', new THREE.BufferAttribute(out, 3));
+    }
+    const hull = new THREE.Mesh(g, outlineMat);
+    hull.position.copy(m.position);
+    hull.rotation.copy(m.rotation);
+    hull.scale.copy(m.scale);
+    hull.castShadow = false;
+    hull.receiveShadow = false;
+    hull.userData.isOutline = true;
+    m.parent.add(hull);
+  }
 }
 
 // ---------------- procedural canvas textures ----------------
@@ -450,18 +544,30 @@ export function buildHero(heroId) {
   };
   const glowM = (color, k = 2.0) => M(color, { emissive: color, emissiveIntensity: k, rimStr: 0.2 });
 
-  const skin = M(L.skin, { roughness: 0.56 });
-  const top = M(L.top, { roughness: 0.65 });
-  const top2 = M(L.top2, { roughness: 0.68 });
-  const pants = M(L.pants, { roughness: 0.78 });
-  const shoe = M(L.shoe, { roughness: 0.42 });
+  const fabricBump = fabricBumpTex();
+  fabricBump.wrapS = fabricBump.wrapT = THREE.RepeatWrapping;
+  fabricBump.repeat.set(3, 3);
+  const leatherBump = leatherBumpTex();
+  leatherBump.wrapS = leatherBump.wrapT = THREE.RepeatWrapping;
+  leatherBump.repeat.set(2, 2);
+
+  const skin = M(L.skin, { roughness: 0.50 });
+  const top = M(L.top, { roughness: 0.72 });
+  top.bumpMap = fabricBump; top.bumpScale = 0.018;
+  const top2 = M(L.top2, { roughness: 0.70 });
+  top2.bumpMap = fabricBump; top2.bumpScale = 0.016;
+  const pants = M(L.pants, { roughness: 0.80 });
+  pants.bumpMap = fabricBump; pants.bumpScale = 0.022;
+  const shoe = M(L.shoe, { roughness: 0.36 });
+  shoe.bumpMap = leatherBump; shoe.bumpScale = 0.012;
   const sole = M(L.sole, { roughness: 0.48 });
-  const hair = M(L.hair, { roughness: 0.48 });
-  const glove = M(L.glove, { roughness: 0.46 });
-  const dark = M(0x16161e, { roughness: 0.45 });
-  const white = M(0xf4f4f8, { roughness: 0.4 });
-  const gold = M(L.gold || 0xe6b44a, { metalness: 0.82, roughness: 0.28 });
-  const silver = M(0xcbd0dc, { metalness: 0.78, roughness: 0.3 });
+  const hair = M(L.hair, { roughness: 0.42, metalness: 0.06 });
+  const glove = M(L.glove, { roughness: 0.38, metalness: 0.12 });
+  glove.bumpMap = leatherBump; glove.bumpScale = 0.014;
+  const dark = M(0x16161e, { roughness: 0.42 });
+  const white = M(0xf4f4f8, { roughness: 0.36 });
+  const gold = M(L.gold || 0xe6b44a, { metalness: 0.88, roughness: 0.24 });
+  const silver = M(0xcbd0dc, { metalness: 0.85, roughness: 0.24 });
   const glowCyan = glowM(0x1dbaf0, 0.95);
   const violetTrim = M(0x9b4dff, { roughness: 0.45, emissive: 0x3b1280, emissiveIntensity: 0.35 });
   const shoeMats = { shoe, sole, white, dark, glowCyan };
@@ -763,6 +869,9 @@ export function buildHero(heroId) {
   }
 
   mergeRig(root);
+  const outlineMat = makeOutlineMat();
+  mats.push(outlineMat);
+  attachOutlines(root, outlineMat);
   root.scale.setScalar(L.scale);
   rig.scale = L.scale;
   rig.pose = newPose();
@@ -939,6 +1048,7 @@ export function setGhost(rig, on) {
   if (rig.ghost === on) return;
   rig.ghost = on;
   for (const m of rig.mats) {
+    if (m.userData?.isOutline) { m.visible = !on; continue; }
     m.transparent = on;
     m.opacity = on ? 0.35 : 1;
     m.depthWrite = !on;

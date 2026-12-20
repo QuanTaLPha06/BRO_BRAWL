@@ -1,6 +1,6 @@
 // Authoritative room + match simulation. Clients only send intents (move vector, jump, ability key).
 const crypto = require('crypto');
-const { HEROES, ARCHETYPES, GAME, ROULETTE_WEAPONS , WEAPON_ATTACKS } = require('./config');
+const { HEROES, ARCHETYPES, GAME, ROULETTE_WEAPONS, WEAPON_ATTACKS, ARENA_OBSTACLES } = require('./config');
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const DT = 1 / GAME.tickRate;
@@ -484,16 +484,36 @@ class Room {
           vx = p.input.mx * sp; vz = p.input.mz * sp;
         }
       }
-      // jump
-      if (p.input.jump && p.y <= 0.001) p.vy = GAME.jumpVel * (grav === GAME.lowGravity ? 1.15 : 1);
+      // jump (allow standing/jumping on top of low obstacles like energy crates!)
+      let groundY = 0;
+      const bodyR = 0.52;
+      for (const ob of ARENA_OBSTACLES) {
+        const od = Math.hypot(p.x - ob.x, p.z - ob.z);
+        if (od < ob.r + bodyR * 0.65 && p.y >= ob.h - 0.32 && ob.h <= 1.35) {
+          groundY = Math.max(groundY, ob.h);
+        }
+      }
+      if (p.input.jump && p.y <= groundY + 0.02) p.vy = GAME.jumpVel * (grav === GAME.lowGravity ? 1.15 : 1);
       p.vy -= grav * DT;
-      p.y = Math.max(0, p.y + p.vy * DT);
-      if (p.y === 0 && p.vy < 0) p.vy = 0;
+      p.y = Math.max(groundY, p.y + p.vy * DT);
+      if (p.y === groundY && p.vy < 0) p.vy = 0;
 
       p.x += (vx + p.kx) * DT;
       p.z += (vz + p.kz) * DT;
       const decay = Math.exp(-6 * DT);
       p.kx *= decay; p.kz *= decay;
+      // resolve horizontal collisions against arena obstacles
+      for (const ob of ARENA_OBSTACLES) {
+        if (p.y >= ob.h - 0.18) continue; // jumping over or standing on top
+        const dx = p.x - ob.x, dz = p.z - ob.z;
+        const d = Math.hypot(dx, dz) || 0.001;
+        const minD = ob.r + bodyR;
+        if (d < minD) {
+          p.x = ob.x + (dx / d) * minD;
+          p.z = ob.z + (dz / d) * minD;
+          if (p.dash) p.dash = null;
+        }
+      }
       // keep inside arena
       const d = Math.hypot(p.x, p.z), R = GAME.arenaRadius;
       if (d > R) { p.x *= R / d; p.z *= R / d; }
@@ -505,9 +525,19 @@ class Room {
       if (d < 1.1) { const push = (1.1 - d) / 2; a.x -= dx / d * push; a.z -= dz / d * push; b.x += dx / d * push; b.z += dz / d * push; }
     }
 
-    // projectiles
+    // projectiles (also collide with solid arena obstacles!)
     for (const pr of this.projectiles) {
       pr.x += pr.vx * DT; pr.z += pr.vz * DT;
+      let blocked = false;
+      for (const ob of ARENA_OBSTACLES) {
+        if (pr.y <= ob.h + 0.25 && Math.hypot(pr.x - ob.x, pr.z - ob.z) < ob.r + pr.r * 0.6) {
+          pr.dead = true;
+          blocked = true;
+          this.emit('fx', { by: pr.owner, key: pr.key, kind: 'block', x: pr.x, z: pr.z });
+          break;
+        }
+      }
+      if (blocked) continue;
       const owner = this.players.find(p => p.id === pr.owner);
       const target = owner && this.opponentOf(owner);
       if (target && Math.hypot(target.x - pr.x, target.z - pr.z) < pr.r + 0.5 && Math.abs(target.y + 1 - pr.y) < GAME.hitHeight) {

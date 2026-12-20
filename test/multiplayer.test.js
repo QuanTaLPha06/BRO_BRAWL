@@ -273,4 +273,9 @@ test('forge rejects bad input and manual forge is clearly labelled', async () =>
   assert.ok([400, 503].includes(r3.status));
 });
 
-test.after(() => { server.close(); setTimeout(() => process.exit(0), 100); });
+test.after(async () => {
+  if (server.closeAllConnections) server.closeAllConnections();
+  await new Promise((resolve) => server.close(() => resolve()));
+  const timer = setTimeout(() => process.exit(0), 50);
+  timer.unref();
+});

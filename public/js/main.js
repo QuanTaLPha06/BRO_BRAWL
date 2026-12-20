@@ -97,10 +97,26 @@ $('btnForgeBack').onclick = () => show(forgeReturn);
 const urlRoom = new URLSearchParams(location.search).get('room');
 if (urlRoom) $('codeInput').value = urlRoom.toUpperCase().slice(0, 4);
 
+// Fallback hero metadata so the menu renders INSTANTLY before the Socket.IO handshake / Render cold start finishes.
+const FALLBACK_HEROES = {
+  rex: {
+    id: 'rex', name: 'Rex', title: 'The Powerhouse', blurb: 'Heavy attacks, high HP.', hp: 130, speed: 5.4,
+    q: { name: 'Heavy Smash' }, e: { name: 'Bull Charge' }, r: { name: 'Berserk' },
+  },
+  nova: {
+    id: 'nova', name: 'Nova', title: 'The Agile', blurb: 'Fast moves, dodges easily.', hp: 95, speed: 7.4,
+    q: { name: 'Quick Dash' }, e: { name: 'Flurry' }, r: { name: 'Cyclone Kick' },
+  },
+  zen: {
+    id: 'zen', name: 'Zen', title: 'The Mystic', blurb: 'Ranged spirit magic, shield & heal.', hp: 105, speed: 6.1,
+    q: { name: 'Orb of Ruin' }, e: { name: 'Frost Nova' }, r: { name: 'Shield & Heal' },
+  },
+};
+
 function heroCard(h, opts = {}) {
   const pct = (v, max) => Math.round(v / max * 100) + '%';
   return `<div class="hero-card ${opts.sel ? 'sel' : ''}" data-hero="${h.id}" ${opts.pick ? 'tabindex="0" role="button"' : ''}>
-    <img src="/assets/${h.id}.png" alt="${h.name}" />
+    <img src="/assets/${h.id}.png" alt="${h.name}" loading="eager" decoding="async" />
     <div class="info">
       <h3>${h.name}</h3><div class="title">${h.title}</div>
       <div class="muted">${h.blurb}</div>
@@ -539,23 +555,35 @@ let lastSent = '';
 let lastSentAt = 0;
 setInterval(() => {
   if (!inMatch()) return;
-  // camera looks toward -z, so "up" on screen is -z
+  const rawX = (keys.has('right') ? 1 : 0) - (keys.has('left') ? 1 : 0);
+  const rawZ = (keys.has('down') ? 1 : 0) - (keys.has('up') ? 1 : 0);
+  // Transform input relative to the active third-person camera basis (fallback: -z is forward)
+  const basis = safe('getCameraBasis');
+  let mx = rawX, mz = rawZ;
+  if (basis) {
+    // up = -rawZ along cam forward; right = +rawX along cam right
+    mx = basis.fx * (-rawZ) + basis.rx * rawX;
+    mz = basis.fz * (-rawZ) + basis.rz * rawX;
+  }
+  const len = Math.hypot(mx, mz);
+  if (len > 1) { mx /= len; mz /= len; }
   const inp = {
-    mx: (keys.has('right') ? 1 : 0) - (keys.has('left') ? 1 : 0),
-    mz: (keys.has('down') ? 1 : 0) - (keys.has('up') ? 1 : 0),
+    mx: Math.round(mx * 1000) / 1000,
+    mz: Math.round(mz * 1000) / 1000,
     jump: keys.has('jump'),
   };
   const s = JSON.stringify(inp);
   if (s !== lastSent || performance.now() - lastSentAt > 250) { socket.emit('input', inp); lastSent = s; lastSentAt = performance.now(); }
-  const len = Math.hypot(inp.mx, inp.mz) || 1;
-  safe('setLocalInput', inp.mx / len, inp.mz / len, localSpeed());
+  safe('setLocalInput', inp.mx, inp.mz, localSpeed());
 }, 33);
 
 // ---------- boot ----------
+// Render the 3 hero cards immediately on frame 0 so the menu is never empty while connecting
+$('heroShowcase').innerHTML = Object.values(FALLBACK_HEROES).map(h => heroCard(h)).join('');
+renderProfile();
 safe('initRenderer', $('game'));
 initForge({ toast });
 refreshWeaponSelect();
 applySettings();
-renderProfile();
 if (getSession()) setOverlay(true); // a saved session means we try to rejoin as soon as the socket connects
 (function loop() { safe('renderFrame'); requestAnimationFrame(loop); })();

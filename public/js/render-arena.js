@@ -8,6 +8,18 @@ const FLOOR_R = 13.9;    // visual top tier
 const T2_IN = 14.3, T2_OUT = 18.6, T2_Y = -1.2;
 const TOWER_D = 16.6;
 
+// Mirrors server/config.js ARENA_OBSTACLES so the arena renders immediately before Socket.IO connects
+export const DEFAULT_OBSTACLES = [
+  { id: 'p_ne', kind: 'pillar', x:  5.8, z: -5.4, r: 0.95, h: 2.85 },
+  { id: 'p_nw', kind: 'pillar', x: -5.8, z: -5.4, r: 0.95, h: 2.85 },
+  { id: 'p_se', kind: 'pillar', x:  5.8, z:  5.4, r: 0.95, h: 2.85 },
+  { id: 'p_sw', kind: 'pillar', x: -5.8, z:  5.4, r: 0.95, h: 2.85 },
+  { id: 'c_n',  kind: 'crate',  x:  0.0, z: -6.4, r: 0.92, h: 1.05 },
+  { id: 'c_s',  kind: 'crate',  x:  0.0, z:  6.4, r: 0.92, h: 1.05 },
+  { id: 'x_n',  kind: 'crystal', x: 0.0, z: -10.2, r: 0.78, h: 2.2 },
+  { id: 'x_s',  kind: 'crystal', x: 0.0, z:  10.2, r: 0.78, h: 2.2 },
+];
+
 const PALETTE = {
   skyTop: new THREE.Color('#140f3e'), skyMid: new THREE.Color('#4b2f96'), horizon: new THREE.Color('#e48cc0'), sunGlow: new THREE.Color('#ffc58f'),
   fog: new THREE.Color('#9a74c2'), cloud: new THREE.Color('#d7a0d6'),
@@ -584,6 +596,112 @@ export function buildArena(scene) {
   }
   const cloudGroup = new THREE.Group(); cloudGroup.add(clouds); root.add(cloudGroup);
 
+  // ---- playable arena obstacles (synced with server/config.js ARENA_OBSTACLES) ----
+  const obsGroup = new THREE.Group();
+  obsGroup.name = 'arenaObstacles';
+  root.add(obsGroup);
+  const obsFloaters = [];
+  const obsStoneMat = new THREE.MeshStandardMaterial({ map: brick, bumpMap: brick, bumpScale: 1.4, color: 0x6a5b88, roughness: 0.82 });
+  const obsDarkMat = new THREE.MeshStandardMaterial({ color: 0x261c38, roughness: 0.52, metalness: 0.45 });
+  const obsGoldMat = new THREE.MeshStandardMaterial({ color: 0xf2ba49, roughness: 0.3, metalness: 0.82, emissive: 0xff9a2a, emissiveIntensity: 0.25 });
+  const obsRuneCyan = new THREE.MeshStandardMaterial({ color: 0x4ae4ff, emissive: 0x24c6f5, emissiveIntensity: 1.5, roughness: 0.25 });
+  const obsRunePurple = new THREE.MeshStandardMaterial({ color: 0xc26eff, emissive: 0x9b4dff, emissiveIntensity: 1.4, roughness: 0.25 });
+  const obsPadMat = new THREE.MeshStandardMaterial({
+    map: canvasTex(256, 256, (g, w, h) => {
+      g.fillStyle = '#2d2342'; g.fillRect(0, 0, w, h);
+      g.strokeStyle = '#ffb020'; g.lineWidth = 10; g.strokeRect(14, 14, w - 28, h - 28);
+      g.strokeStyle = '#38d8ff'; g.lineWidth = 6;
+      g.beginPath(); g.arc(w / 2, h / 2, 62, 0, Math.PI * 2); g.stroke();
+      g.fillStyle = '#ffb020';
+      for (const a of [0, Math.PI / 2, Math.PI, Math.PI * 1.5]) {
+        g.save(); g.translate(w / 2, h / 2); g.rotate(a);
+        g.beginPath(); g.moveTo(0, -48); g.lineTo(14, -24); g.lineTo(-14, -24); g.closePath(); g.fill();
+        g.restore();
+      }
+    }),
+    emissive: 0x1e4058, emissiveIntensity: 0.45, roughness: 0.42, metalness: 0.25,
+  });
+  const obsContactTex = canvasTex(64, 64, (g) => {
+    const gr = g.createRadialGradient(32, 32, 6, 32, 32, 32);
+    gr.addColorStop(0, 'rgba(0,0,0,0.58)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  });
+  const obsContactMat = new THREE.MeshBasicMaterial({ map: obsContactTex, transparent: true, depthWrite: false });
+  disposables.push(obsPadMat.map, obsContactTex);
+
+  for (const [idx, ob] of DEFAULT_OBSTACLES.entries()) {
+    const g = new THREE.Group();
+    g.position.set(ob.x, 0, ob.z);
+
+    // Ground contact shadow + subtle neon perimeter marker so obstacle bounds read clearly in combat
+    const sh = new THREE.Mesh(new THREE.PlaneGeometry(ob.r * 3.1, ob.r * 3.1), obsContactMat);
+    sh.rotation.x = -Math.PI / 2; sh.position.y = 0.015; sh.renderOrder = 1; g.add(sh);
+    const ringCol = ob.kind === 'crate' ? 0xffb020 : ob.kind === 'crystal' ? 0xc26eff : 0x38d8ff;
+    const baseRing = new THREE.Mesh(new THREE.RingGeometry(ob.r * 0.98, ob.r * 1.12, 24), new THREE.MeshBasicMaterial({ color: ringCol, transparent: true, opacity: 0.55, depthWrite: false }));
+    baseRing.rotation.x = -Math.PI / 2; baseRing.position.y = 0.025; g.add(baseRing);
+
+    if (ob.kind === 'pillar') {
+      // Stepped carved stone obelisk pillar + floating spinning gold ring + crystal topper
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(ob.r * 0.92, ob.r * 1.05, 0.36, 8), obsDarkMat);
+      base.position.y = 0.18; base.castShadow = base.receiveShadow = true; g.add(base);
+      const trim1 = new THREE.Mesh(new THREE.CylinderGeometry(ob.r * 0.88, ob.r * 0.94, 0.12, 8), obsGoldMat);
+      trim1.position.y = 0.42; trim1.castShadow = true; g.add(trim1);
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(ob.r * 0.68, ob.r * 0.82, ob.h - 0.85, 8), obsStoneMat);
+      shaft.position.y = 0.48 + (ob.h - 0.85) / 2; shaft.castShadow = shaft.receiveShadow = true; g.add(shaft);
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+        const rune = new THREE.Mesh(new THREE.BoxGeometry(0.11, ob.h - 1.25, 0.08), idx % 2 ? obsRunePurple : obsRuneCyan);
+        rune.position.set(Math.cos(a) * ob.r * 0.72, ob.h * 0.52, Math.sin(a) * ob.r * 0.72);
+        rune.rotation.y = -a + Math.PI / 2; g.add(rune);
+      }
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(ob.r * 0.92, ob.r * 0.72, 0.34, 8), obsDarkMat);
+      cap.position.y = ob.h - 0.17; cap.castShadow = cap.receiveShadow = true; g.add(cap);
+      const capTrim = new THREE.Mesh(new THREE.CylinderGeometry(ob.r * 0.96, ob.r * 0.96, 0.08, 8), obsGoldMat);
+      capTrim.position.y = ob.h - 0.02; g.add(capTrim);
+      // Floating spinning halo + crystal above cover pillar
+      const halo = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.045, 6, 20), obsGoldMat);
+      halo.position.y = ob.h + 0.55; halo.rotation.x = Math.PI / 2; g.add(halo);
+      const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), idx % 2 ? obsRunePurple : obsRuneCyan);
+      gem.position.y = ob.h + 0.58; gem.scale.set(0.85, 1.45, 0.85); g.add(gem);
+      obsFloaters.push({ halo, gem, baseY: ob.h + 0.58, ph: idx * 1.4 });
+    } else if (ob.kind === 'crate') {
+      // Jumpable energy cover crate / high-ground pad
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(ob.r * 0.94, ob.r * 1.0, ob.h - 0.1, 6), obsDarkMat);
+      body.position.y = (ob.h - 0.1) / 2; body.castShadow = body.receiveShadow = true; g.add(body);
+      const top = new THREE.Mesh(new THREE.CylinderGeometry(ob.r * 0.92, ob.r * 0.96, 0.12, 6), obsPadMat);
+      top.position.y = ob.h - 0.06; top.receiveShadow = true; g.add(top);
+      const edgeRing = new THREE.Mesh(new THREE.TorusGeometry(ob.r * 0.92, 0.045, 6, 6), obsGoldMat);
+      edgeRing.rotation.x = Math.PI / 2; edgeRing.rotation.z = Math.PI / 6; edgeRing.position.y = ob.h - 0.01; g.add(edgeRing);
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        const bumper = new THREE.Mesh(new THREE.BoxGeometry(0.16, ob.h - 0.14, 0.16), obsGoldMat);
+        bumper.position.set(Math.cos(a) * ob.r * 0.88, (ob.h - 0.12) / 2, Math.sin(a) * ob.r * 0.88);
+        bumper.rotation.y = -a; g.add(bumper);
+      }
+    } else {
+      // Arcane crystal monolith cluster
+      const ped = new THREE.Mesh(new THREE.CylinderGeometry(ob.r * 0.85, ob.r * 1.02, 0.55, 7), obsStoneMat);
+      ped.position.y = 0.275; ped.castShadow = ped.receiveShadow = true; g.add(ped);
+      const mainSpire = new THREE.Mesh(new THREE.OctahedronGeometry(ob.r * 0.62, 0), obsRunePurple);
+      mainSpire.position.set(0, ob.h * 0.58, 0); mainSpire.scale.set(0.75, 2.0, 0.75); mainSpire.castShadow = true; g.add(mainSpire);
+      for (const [ox, oz, sc, rz] of [[0.35, 0.22, 0.65, -0.32], [-0.34, -0.18, 0.58, 0.28], [0.1, -0.36, 0.48, 0.22]]) {
+        const sp = new THREE.Mesh(new THREE.OctahedronGeometry(ob.r * 0.46, 0), obsRuneCyan);
+        sp.position.set(ox, 0.75 + sc * 0.45, oz); sp.scale.set(0.65, 1.8 * sc, 0.65); sp.rotation.set(rz * 0.6, 0.4, rz);
+        sp.castShadow = true; g.add(sp);
+      }
+      obsFloaters.push({ halo: null, gem: mainSpire, baseY: ob.h * 0.58, ph: idx * 2.1, subtle: true });
+    }
+    obsGroup.add(g);
+  }
+
+  // Low glowing rim bollards around the arena edge for rich foreground/background framing
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+    const bx = Math.cos(a) * 13.55, bz = Math.sin(a) * 13.55;
+    stone.add(obsDarkMat, new THREE.CylinderGeometry(0.18, 0.26, 0.62, 6), bx, 0.31, bz);
+    stone.add(obsRuneCyan, new THREE.OctahedronGeometry(0.16, 0), bx, 0.78, bz, 0, a, 0, 0.9, 1.35, 0.9);
+  }
+
   // ---- low gravity floating debris (instanced, hidden until chaos) ----
   const debrisN = 36;
   const debrisMat = new THREE.MeshStandardMaterial({ color: 0x6a5884, roughness: 0.9, flatShading: true, emissive: 0x3a1a6a, emissiveIntensity: 0.4 });
@@ -620,6 +738,14 @@ export function buildArena(scene) {
     });
     inst.instanceMatrix.needsUpdate = true;
     cloudGroup.rotation.y = t * 0.004;
+    // animate floating obstacle halos & crystals
+    for (const fl of obsFloaters) {
+      if (fl.halo) { fl.halo.rotation.z = t * 0.8 + fl.ph; fl.halo.rotation.x = Math.PI / 2 + Math.sin(t * 1.1 + fl.ph) * 0.2; }
+      if (fl.gem) {
+        fl.gem.rotation.y = t * (fl.subtle ? 0.35 : 1.1) + fl.ph;
+        if (!fl.subtle) fl.gem.position.y = fl.baseY + Math.sin(t * 2.2 + fl.ph) * 0.1;
+      }
+    }
     // floating debris
     const lg = chaos.lowgrav;
     debris.visible = lg > 0.01;

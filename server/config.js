@@ -84,4 +84,17 @@ const WEAPON_ATTACKS = {
   precision:   { type: 'projectile', dmg: 24, speed: 32, radius: 0.4, life: 0.7, cd: 6, knock: 4, icon: '📍' },
 };
 
-module.exports = { HEROES, ARCHETYPES, GAME, ROULETTE_WEAPONS, WEAPON_ATTACKS };
+// Symmetric Skyforge arena obstacles (single source of truth for server physics + client rendering).
+// Central duel lane (|z| < 3.2) stays completely open so spawns (-6, 0) and (6, 0) have a clear sightline.
+const ARENA_OBSTACLES = [
+  { id: 'p_ne', kind: 'pillar', x:  5.8, z: -5.4, r: 0.95, h: 2.85 },
+  { id: 'p_nw', kind: 'pillar', x: -5.8, z: -5.4, r: 0.95, h: 2.85 },
+  { id: 'p_se', kind: 'pillar', x:  5.8, z:  5.4, r: 0.95, h: 2.85 },
+  { id: 'p_sw', kind: 'pillar', x: -5.8, z:  5.4, r: 0.95, h: 2.85 },
+  { id: 'c_n',  kind: 'crate',  x:  0.0, z: -6.4, r: 0.92, h: 1.05 },
+  { id: 'c_s',  kind: 'crate',  x:  0.0, z:  6.4, r: 0.92, h: 1.05 },
+  { id: 'x_n',  kind: 'crystal', x: 0.0, z: -10.2, r: 0.78, h: 2.2 },
+  { id: 'x_s',  kind: 'crystal', x: 0.0, z:  10.2, r: 0.78, h: 2.2 },
+];
+
+module.exports = { HEROES, ARCHETYPES, GAME, ROULETTE_WEAPONS, WEAPON_ATTACKS, ARENA_OBSTACLES };

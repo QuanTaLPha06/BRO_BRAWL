@@ -3,7 +3,7 @@
 //   Combat agent   - picks the best attack that is in range and off cooldown
 //   Defense agent  - evades, shields, or retreats when hurt or threatened
 // The bot plays through the SAME validated intent API as humans (handleInput/handleAbility).
-const { HEROES, GAME } = require('./config');
+const { HEROES, GAME, ARENA_OBSTACLES } = require('./config');
 
 class SwarmBot {
   constructor(room, player) {
@@ -116,6 +116,17 @@ class SwarmBot {
     }
     // low gravity: floaty jumps are great for dodging, so hop around a lot more
     if (lowGrav && !jump && this.agent !== 'combat' && Math.random() < 0.3) jump = true;
+    // steer smoothly around arena obstacles so the bot doesn't walk into cover
+    for (const ob of ARENA_OBSTACLES) {
+      const ox = me.x - ob.x, oz = me.z - ob.z;
+      const od = Math.hypot(ox, oz) || 0.001;
+      const avoid = ob.r + 1.45;
+      if (od < avoid) {
+        const push = (avoid - od) / avoid * 1.6;
+        mx += (ox / od) * push;
+        mz += (oz / od) * push;
+      }
+    }
     // keep away from the arena edge in every mode
     const er = Math.hypot(me.x, me.z);
     if (er > GAME.arenaRadius - 1.5) { mx -= me.x / er * 0.8; mz -= me.z / er * 0.8; }
