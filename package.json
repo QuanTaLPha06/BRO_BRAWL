@@ -1,0 +1,24 @@
+{
+  "name": "bro-brawl",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Bro Brawl - 1v1 online 3D brawler with room codes, AI swarm bot and Reality Forge",
+  "main": "server/index.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "express": "^4.22.3",
+    "socket.io": "^4.8.4",
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "socket.io-client": "^4.8.4"
+  }
+}

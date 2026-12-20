@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Bro Brawl — Fight. Team. Win.</title>
+  <link rel="icon" href="/assets/logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Bangers&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/style.css" />
+  <script type="importmap">
+    { "imports": { "three": "/vendor/three/three.module.js", "three/addons/": "/vendor/three-addons/" } }
+  </script>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="bg" class="bg"></div>
+
+  <!-- MAIN MENU -->
+  <section id="menu" class="screen active">
+    <div class="menu-wrap">
+      <div class="menu-left">
+        <img class="logo" src="/assets/logo.png" alt="Bro Brawl" />
+        <p class="tagline">Fight. Team. Win.</p>
+        <label class="field">
+          <span>Your name</span>
+          <input id="nameInput" maxlength="14" placeholder="Enter a name" autocomplete="off" />
+        </label>
+        <div class="btn-col">
+          <button class="btn primary big" id="btnCreate">⚔ Create Room</button>
+          <div class="join-row">
+            <input id="codeInput" maxlength="4" placeholder="CODE" autocomplete="off" />
+            <button class="btn" id="btnJoin">Join</button>
+          </div>
+          <button class="btn" id="btnPractice">🤖 Practice vs AI Swarm</button>
+          <button class="btn ghost" id="btnForge">🔧 Reality Forge</button>
+          <button class="btn ghost" id="btnHow">❔ How to Play</button>
+        </div>
+        <p id="menuError" class="error"></p>
+      </div>
+      <div class="menu-right">
+        <h2 class="section-title">Our 3 Heroes</h2>
+        <div id="heroShowcase" class="hero-showcase"></div>
+      </div>
+    </div>
+    <footer class="conn" id="connStatus">Connecting…</footer>
+  </section>
+
+  <!-- LOBBY -->
+  <section id="lobby" class="screen">
+    <div class="lobby-wrap">
+      <div class="lobby-head">
+        <div>
+          <div class="muted">ROOM CODE</div>
+          <div class="room-code" id="roomCode">----</div>
+        </div>
+        <button class="btn small" id="btnCopy">Copy code</button>
+        <div class="grow"></div>
+        <button class="btn ghost small" id="btnLeave">Leave</button>
+      </div>
+      <div class="lobby-grid">
+        <div class="slot" id="slot0"></div>
+        <div class="vs">VS</div>
+        <div class="slot" id="slot1"></div>
+      </div>
+      <h3 class="section-title">Choose your hero</h3>
+      <div id="heroPicker" class="hero-picker"></div>
+      <div class="lobby-foot">
+        <div class="weapon-pick">
+          <span class="muted">Weapon:</span>
+          <select id="weaponSelect"><option value="">Bare fists (default)</option></select>
+          <button class="btn ghost small" id="btnLobbyForge">+ Forge new</button>
+        </div>
+        <button class="btn primary big" id="btnReady">READY</button>
+      </div>
+      <p class="muted center" id="lobbyHint"></p>
+    </div>
+  </section>
+
+  <!-- REALITY FORGE -->
+  <section id="forge" class="screen">
+    <div class="forge-wrap">
+      <div class="forge-head">
+        <h2 class="section-title">🔧 Reality Forge</h2>
+        <button class="btn ghost small" id="btnForgeBack">Back</button>
+      </div>
+      <p class="muted">Snap or upload a photo of any everyday object. The AI identifies it and forges a weapon. The weapon's stats always come from fixed, balanced archetypes, never from the AI.</p>
+      <div class="forge-grid">
+        <div class="forge-panel">
+          <label class="drop" id="dropZone">
+            <input type="file" id="fileInput" accept="image/jpeg,image/png,image/webp" capture="environment" hidden />
+            <img id="forgePreview" alt="" />
+            <div class="scan" id="scanLine"></div>
+            <span id="dropText">📷 Tap to take a photo or upload<br /><small>JPEG / PNG / WebP</small></span>
+          </label>
+          <button class="btn primary" id="btnAnalyse" disabled>Forge weapon</button>
+          <p id="forgeStatus" class="muted"></p>
+          <details id="manualBox">
+            <summary>Manual forge (no AI)</summary>
+            <div class="manual">
+              <input id="manualObject" maxlength="40" placeholder="Object (e.g. Water bottle)" />
+              <select id="manualArch"></select>
+              <input id="manualColor" type="color" value="#ffb020" />
+              <button class="btn small" id="btnManual">Forge manually</button>
+            </div>
+          </details>
+        </div>
+        <div class="forge-panel">
+          <div id="forgeResult" class="weapon-card empty">Your forged weapon appears here.</div>
+          <h3 class="section-title small">Arsenal</h3>
+          <div id="arsenal" class="arsenal"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- HUD -->
+  <section id="hud" class="screen hud">
+    <div class="hud-top">
+      <div class="fighter left" id="hudP0"></div>
+      <div class="timer" id="timer">99</div>
+      <div class="fighter right" id="hudP1"></div>
+    </div>
+    <div class="banner" id="eventBanner"></div>
+    <div class="countdown" id="countdown"></div>
+    <div class="swarm" id="swarmTag"></div>
+    <div class="caption" id="caption"></div>
+    <div class="abilities" id="abilityBar"></div>
+    <div class="controls-hint">WASD move · Space jump · J / Click attack · Q E R skills</div>
+  </section>
+
+  <!-- RESULTS -->
+  <section id="results" class="screen">
+    <div class="results-wrap">
+      <div class="trophy">🏆</div>
+      <h1 id="resultTitle">VICTORY</h1>
+      <p id="resultSub" class="muted"></p>
+      <table class="stats" id="resultStats"></table>
+      <div class="btn-row">
+        <button class="btn primary big" id="btnRematch">Rematch</button>
+        <button class="btn" id="btnToLobby">Change hero</button>
+        <button class="btn ghost" id="btnToMenu">Main menu</button>
+      </div>
+      <p class="muted" id="rematchHint"></p>
+    </div>
+  </section>
+
+  <!-- HOW TO -->
+  <div id="howModal" class="modal">
+    <div class="modal-card">
+      <h2>How to play</h2>
+      <ol>
+        <li><b>Create Room</b> and send the 4-letter code to a friend. They enter it and press <b>Join</b>.</li>
+        <li>Pick a hero, optionally equip a weapon from the <b>Reality Forge</b>, then press <b>READY</b>.</li>
+        <li>Knock your bro's HP to zero before the 99-second timer ends.</li>
+      </ol>
+      <table class="keys">
+        <tr><td>WASD / Arrows</td><td>Move</td></tr>
+        <tr><td>Space</td><td>Jump (dodges ground attacks)</td></tr>
+        <tr><td>J / Left click</td><td>Basic attack</td></tr>
+        <tr><td>Q · E · R</td><td>Skills (R = ultimate)</td></tr>
+      </table>
+      <p class="muted">Chaos Events strike mid-fight: <b>Low Gravity</b> (moon jumps) and <b>Power Surge</b> (+50% damage).</p>
+      <button class="btn primary" id="btnHowClose">Let's brawl</button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,59 @@
+// Trusted game data. ALL combat numbers live here on the server.
+// Clients receive a read-only copy for UI, but never send stats back.
+
+const HEROES = {
+  rex: {
+    id: 'rex', name: 'Rex', title: 'The Powerhouse', blurb: 'Heavy attacks, high HP.',
+    color: '#e8412c', accent: '#1d1d22', hp: 130, speed: 5.4,
+    basic: { name: 'Haymaker', type: 'melee', dmg: 11, range: 2.0, arc: 1.4, cd: 0.6, knock: 3 },
+    q: { name: 'Heavy Smash', type: 'aoe', dmg: 24, radius: 3.2, cd: 7, knock: 9, delay: 0.25 },
+    e: { name: 'Bull Charge', type: 'dash', dmg: 14, dist: 6.5, cd: 5, knock: 7 },
+    r: { name: 'Berserk', type: 'rage', cd: 18, dur: 5, dmgMul: 1.4, takenMul: 0.7 },
+  },
+  nova: {
+    id: 'nova', name: 'Nova', title: 'The Agile', blurb: 'Fast moves, dodges easily.',
+    color: '#9b4dff', accent: '#29c6ff', hp: 95, speed: 7.4,
+    basic: { name: 'Jab Combo', type: 'melee', dmg: 8, range: 1.8, arc: 1.4, cd: 0.32, knock: 1.5 },
+    q: { name: 'Quick Dash', type: 'blink', dist: 5.5, cd: 3, invuln: 0.35 },
+    e: { name: 'Flurry', type: 'flurry', dmg: 7, hits: 4, interval: 0.12, range: 2.3, arc: 1.6, cd: 6, knock: 1.5 },
+    r: { name: 'Cyclone Kick', type: 'aoe', dmg: 26, radius: 2.9, cd: 14, knock: 10, delay: 0.1 },
+  },
+  zen: {
+    id: 'zen', name: 'Zen', title: 'The Mystic', blurb: 'Ranged spirit magic, shield & heal.',
+    color: '#19d3e6', accent: '#0f2338', hp: 105, speed: 6.1,
+    basic: { name: 'Spirit Bolt', type: 'projectile', dmg: 9, speed: 18, radius: 0.45, life: 0.8, cd: 0.65, knock: 2 },
+    q: { name: 'Orb of Ruin', type: 'projectile', dmg: 20, speed: 12, radius: 0.85, life: 1.3, cd: 5, knock: 7 },
+    e: { name: 'Frost Nova', type: 'aoe', dmg: 12, radius: 3.6, cd: 8, knock: 4, slow: 2.0, delay: 0 },
+    r: { name: 'Shield & Heal', type: 'shield', heal: 22, dur: 2.5, cd: 16 },
+  },
+};
+
+// Reality Forge archetypes. The AI may only CHOOSE one of these; the numbers are fixed here.
+// Every modifier is intentionally small so no forged weapon dominates.
+const ARCHETYPES = {
+  heavy_melee:  { label: 'Heavy Melee',   dmgMul: 1.12, speedMul: 0.92, cdMul: 1.05, knockMul: 1.3, takenMul: 1.0,  rangeMul: 1.05 },
+  light_melee:  { label: 'Light Melee',   dmgMul: 0.95, speedMul: 1.08, cdMul: 0.9,  knockMul: 0.9, takenMul: 1.0,  rangeMul: 1.0 },
+  projectile:   { label: 'Projectile',    dmgMul: 1.0,  speedMul: 1.0,  cdMul: 0.95, knockMul: 1.0, takenMul: 1.0,  rangeMul: 1.15 },
+  energy:       { label: 'Energy Cannon', dmgMul: 1.08, speedMul: 0.97, cdMul: 1.05, knockMul: 1.1, takenMul: 1.0,  rangeMul: 1.05 },
+  sonic:        { label: 'Sonic',         dmgMul: 1.0,  speedMul: 1.0,  cdMul: 1.0,  knockMul: 1.4, takenMul: 1.0,  rangeMul: 1.1 },
+  shield:       { label: 'Shield',        dmgMul: 0.94, speedMul: 0.97, cdMul: 1.0,  knockMul: 1.0, takenMul: 0.88, rangeMul: 1.0 },
+  gravity:      { label: 'Gravity',       dmgMul: 0.97, speedMul: 1.0,  cdMul: 1.0,  knockMul: 1.25, takenMul: 1.0, rangeMul: 1.0, slowOnHit: 0.6 },
+  precision:    { label: 'Precision',     dmgMul: 1.05, speedMul: 1.02, cdMul: 1.0,  knockMul: 0.9, takenMul: 1.03, rangeMul: 1.1 },
+};
+
+const GAME = {
+  tickRate: 30,
+  arenaRadius: 13,
+  roundTime: 99,
+  countdown: 3,
+  gravity: 24,
+  lowGravity: 7,
+  jumpVel: 8.5,
+  hitHeight: 1.4, // vertical tolerance for hits (jumping can dodge ground attacks)
+  chaosTimes: [25, 58], // seconds into the round when a chaos event starts
+  chaosDuration: 12,
+  chaosEvents: ['lowgrav', 'surge'],
+  surgeMul: 1.5,
+};
+
+module.exports = { HEROES, ARCHETYPES, GAME };

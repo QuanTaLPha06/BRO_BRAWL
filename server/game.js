@@ -1,0 +1,423 @@
+// Authoritative room + match simulation. Clients only send intents (move vector, jump, ability key).
+const { HEROES, ARCHETYPES, GAME } = require('./config');
+
+const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const DT = 1 / GAME.tickRate;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const ABILITY_KEYS = ['basic', 'q', 'e', 'r'];
+
+function makeCode(existing) {
+  for (let i = 0; i < 1000; i++) {
+    let c = '';
+    for (let j = 0; j < 4; j++) c += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)];
+    if (!existing.has(c)) return c;
+  }
+  throw new Error('could not allocate room code');
+}
+
+function sanitizeName(n) {
+  const s = String(n || '').replace(/[^\w \-]/g, '').trim().slice(0, 14);
+  return s || 'Bro';
+}
+
+class Player {
+  constructor(id, name, isBot = false) {
+    this.id = id;
+    this.name = sanitizeName(name);
+    this.isBot = isBot;
+    this.hero = 'rex';
+    this.ready = false;
+    this.weapon = null; // trusted weapon object from forge registry
+    this.wantsRematch = false;
+    this.resetForMatch(0);
+  }
+
+  resetForMatch(slot) {
+    const h = HEROES[this.hero];
+    this.maxHp = h.hp;
+    this.hp = h.hp;
+    this.x = slot === 0 ? -6 : 6;
+    this.z = 0;
+    this.y = 0;
+    this.vy = 0;
+    this.kx = 0; this.kz = 0; // knockback velocity
+    this.facing = slot === 0 ? 0 : Math.PI; // angle in XZ, 0 = +x
+    this.input = { mx: 0, mz: 0, jump: false };
+    this.cds = { basic: 0, q: 0, e: 0, r: 0 };
+    this.slowUntil = 0; this.shieldUntil = 0; this.rageUntil = 0; this.invulnUntil = 0;
+    this.dash = null; // {vx, vz, until, dmg, hit}
+    this.lockUntil = 0; // brief root during casts
+    this.lastAbility = null; this.lastAbilityAt = -10;
+    this.stats = { damage: 0, hits: 0, skills: 0 };
+  }
+
+  mods() {
+    return (this.weapon && ARCHETYPES[this.weapon.archetype]) || { dmgMul: 1, speedMul: 1, cdMul: 1, knockMul: 1, takenMul: 1, rangeMul: 1 };
+  }
+}
+
+class Room {
+  constructor(code, io, { practice = false } = {}) {
+    this.code = code;
+    this.io = io;
+    this.practice = practice;
+    this.players = []; // max 2
+    this.status = 'lobby'; // lobby | countdown | active | finished
+    this.t = 0; // match clock (s)
+    this.countdownLeft = 0;
+    this.projectiles = [];
+    this.pending = []; // delayed hits {at, fn}
+    this.event = null; // {type, until}
+    this.chaosIdx = 0;
+    this.winnerId = null;
+    this.result = null;
+    this.firstHit = false;
+    this.projId = 0;
+    this.bot = null;
+  }
+
+  get channel() { return 'room:' + this.code; }
+
+  emit(ev, data) { this.io.to(this.channel).emit(ev, data); }
+
+  slotOf(p) { return this.players.indexOf(p); }
+
+  opponentOf(p) { return this.players.find(o => o !== p) || null; }
+
+  lobbyState() {
+    return {
+      code: this.code, practice: this.practice, status: this.status,
+      players: this.players.map(p => ({
+        id: p.id, name: p.name, hero: p.hero, ready: p.ready, isBot: p.isBot,
+        weapon: p.weapon ? publicWeapon(p.weapon) : null, wantsRematch: p.wantsRematch,
+      })),
+    };
+  }
+
+  broadcastLobby() { this.emit('lobby', this.lobbyState()); }
+
+  addPlayer(p) {
+    if (this.players.length >= 2) return false;
+    this.players.push(p);
+    this.broadcastLobby();
+    return true;
+  }
+
+  removePlayer(id) {
+    const p = this.players.find(q => q.id === id);
+    if (!p) return;
+    this.players = this.players.filter(q => q !== p);
+    if (this.status === 'active' || this.status === 'countdown') {
+      const other = this.players[0];
+      this.finish(other ? other.id : null, 'forfeit');
+    }
+    // Room goes back to a clean lobby for whoever remains
+    for (const q of this.players) { q.ready = q.isBot; q.wantsRematch = false; }
+    if (this.players.length < 2) { this.status = 'lobby'; this.projectiles = []; this.pending = []; }
+    this.emit('opponentLeft', { name: p.name });
+    this.broadcastLobby();
+  }
+
+  setHero(id, hero) {
+    const p = this.players.find(q => q.id === id);
+    if (!p || this.status !== 'lobby' || !HEROES[hero]) return;
+    p.hero = hero;
+    this.broadcastLobby();
+  }
+
+  setWeapon(id, weapon) {
+    const p = this.players.find(q => q.id === id);
+    if (!p || this.status !== 'lobby') return;
+    p.weapon = weapon; // already trusted (looked up server-side)
+    this.broadcastLobby();
+  }
+
+  setReady(id, ready) {
+    const p = this.players.find(q => q.id === id);
+    if (!p || this.status !== 'lobby') return;
+    p.ready = !!ready;
+    this.broadcastLobby();
+    if (this.players.length === 2 && this.players.every(q => q.ready)) this.startCountdown();
+  }
+
+  voteRematch(id) {
+    const p = this.players.find(q => q.id === id);
+    if (!p || this.status !== 'finished') return;
+    p.wantsRematch = true;
+    if (this.bot) this.bot.player.wantsRematch = true;
+    this.broadcastLobby();
+    if (this.players.length === 2 && this.players.every(q => q.wantsRematch)) this.startCountdown();
+  }
+
+  backToLobby(id) {
+    const p = this.players.find(q => q.id === id);
+    if (!p || this.status !== 'finished') return;
+    this.status = 'lobby';
+    for (const q of this.players) { q.ready = q.isBot; q.wantsRematch = false; }
+    this.broadcastLobby();
+  }
+
+  startCountdown() {
+    this.status = 'countdown';
+    this.countdownLeft = GAME.countdown;
+    this.t = 0;
+    this.projectiles = [];
+    this.pending = [];
+    this.event = null;
+    this.chaosIdx = 0;
+    this.winnerId = null;
+    this.result = null;
+    this.firstHit = false;
+    this.players.forEach((p, i) => { p.resetForMatch(i); p.wantsRematch = false; });
+    if (this.bot) this.bot.reset();
+    this.broadcastLobby();
+    this.emit('matchStart', {
+      players: this.players.map(p => ({ id: p.id, name: p.name, hero: p.hero, maxHp: p.maxHp, weapon: p.weapon ? publicWeapon(p.weapon) : null })),
+      countdown: GAME.countdown, roundTime: GAME.roundTime,
+    });
+  }
+
+  // ---------- intents from clients ----------
+  handleInput(id, inp) {
+    const p = this.players.find(q => q.id === id);
+    if (!p || !inp) return;
+    let mx = Number(inp.mx) || 0, mz = Number(inp.mz) || 0;
+    const len = Math.hypot(mx, mz);
+    if (len > 1) { mx /= len; mz /= len; }
+    p.input.mx = mx; p.input.mz = mz;
+    p.input.jump = !!inp.jump;
+  }
+
+  handleAbility(id, key) {
+    const p = this.players.find(q => q.id === id);
+    if (!p || this.status !== 'active' || !ABILITY_KEYS.includes(key)) return;
+    if (p.hp <= 0 || p.cds[key] > 0 || this.t < p.lockUntil) return; // server-side cooldown validation
+    const def = HEROES[p.hero][key];
+    const m = p.mods();
+    p.cds[key] = def.cd * m.cdMul;
+    if (key !== 'basic') { p.stats.skills++; }
+    p.lastAbility = key; p.lastAbilityAt = this.t;
+    this.castAbility(p, key, def, m);
+  }
+
+  // ---------- combat ----------
+  castAbility(p, key, def, m) {
+    const fx = { by: p.id, key, kind: def.type, name: def.name, x: p.x, z: p.z, facing: p.facing };
+    switch (def.type) {
+      case 'melee':
+        this.meleeHit(p, def.range * m.rangeMul, def.arc, def.dmg, def.knock);
+        break;
+      case 'aoe':
+        fx.radius = def.radius * m.rangeMul;
+        p.lockUntil = this.t + (def.delay || 0);
+        this.later(def.delay || 0, () => {
+          const o = this.opponentOf(p);
+          if (o && Math.hypot(o.x - p.x, o.z - p.z) <= def.radius * m.rangeMul && Math.abs(o.y - p.y) < GAME.hitHeight + 0.6) {
+            this.damage(p, o, def.dmg, def.knock, { slow: def.slow });
+          }
+          this.emit('fx', { ...fx, phase: 'impact', x: p.x, z: p.z });
+        });
+        break;
+      case 'dash': {
+        const sp = def.dist / 0.3;
+        p.dash = { vx: Math.cos(p.facing) * sp, vz: Math.sin(p.facing) * sp, until: this.t + 0.3, dmg: def.dmg, knock: def.knock, hit: false };
+        break;
+      }
+      case 'blink': {
+        // dash toward current move input if any, otherwise sideways relative to facing (dodge)
+        let dx = p.input.mx, dz = p.input.mz;
+        if (Math.hypot(dx, dz) < 0.1) { dx = Math.cos(p.facing + Math.PI / 2); dz = Math.sin(p.facing + Math.PI / 2); }
+        const l = Math.hypot(dx, dz);
+        const sp = def.dist / 0.18;
+        p.dash = { vx: dx / l * sp, vz: dz / l * sp, until: this.t + 0.18, dmg: 0, hit: true };
+        p.invulnUntil = this.t + def.invuln;
+        break;
+      }
+      case 'flurry':
+        for (let i = 0; i < def.hits; i++) {
+          this.later(i * def.interval, () => this.meleeHit(p, def.range * m.rangeMul, def.arc, def.dmg, def.knock));
+        }
+        p.lockUntil = this.t + def.hits * def.interval * 0.6;
+        break;
+      case 'projectile':
+        this.projectiles.push({
+          id: ++this.projId, owner: p.id, key,
+          x: p.x + Math.cos(p.facing) * 0.8, z: p.z + Math.sin(p.facing) * 0.8, y: p.y + 1.1,
+          vx: Math.cos(p.facing) * def.speed, vz: Math.sin(p.facing) * def.speed,
+          r: def.radius, dmg: def.dmg, knock: def.knock, until: this.t + def.life * m.rangeMul,
+        });
+        break;
+      case 'rage':
+        p.rageUntil = this.t + def.dur;
+        break;
+      case 'shield':
+        p.shieldUntil = this.t + def.dur;
+        p.hp = Math.min(p.maxHp, p.hp + def.heal);
+        break;
+    }
+    this.emit('fx', fx);
+  }
+
+  later(delay, fn) { this.pending.push({ at: this.t + delay, fn }); }
+
+  meleeHit(p, range, arc, dmg, knock) {
+    const o = this.opponentOf(p);
+    if (!o || p.hp <= 0) return;
+    const dx = o.x - p.x, dz = o.z - p.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist > range + 0.5 || Math.abs(o.y - p.y) > GAME.hitHeight) return;
+    let da = Math.atan2(dz, dx) - p.facing;
+    da = Math.atan2(Math.sin(da), Math.cos(da));
+    if (Math.abs(da) > arc / 2 + 0.2) return;
+    this.damage(p, o, dmg, knock);
+  }
+
+  damage(att, def, base, knock = 0, opts = {}) {
+    if (this.status !== 'active' || def.hp <= 0) return;
+    if (this.t < def.invulnUntil) { this.emit('fx', { kind: 'dodge', by: def.id, x: def.x, z: def.z }); return; }
+    if (this.t < def.shieldUntil) { this.emit('fx', { kind: 'block', by: def.id, x: def.x, z: def.z }); return; }
+    const am = att.mods(), dm = def.mods();
+    let mul = am.dmgMul * dm.takenMul;
+    if (this.t < att.rageUntil) mul *= HEROES.rex.r.dmgMul;
+    if (this.t < def.rageUntil) mul *= HEROES.rex.r.takenMul;
+    if (this.event && this.event.type === 'surge') mul *= GAME.surgeMul;
+    const dmg = Math.max(1, Math.round(base * mul));
+    def.hp = Math.max(0, def.hp - dmg);
+    att.stats.damage += dmg; att.stats.hits++;
+    const ang = Math.atan2(def.z - att.z, def.x - att.x);
+    const k = knock * am.knockMul;
+    def.kx += Math.cos(ang) * k; def.kz += Math.sin(ang) * k;
+    const slow = (opts.slow || 0) + (am.slowOnHit || 0);
+    if (slow) def.slowUntil = Math.max(def.slowUntil, this.t + slow);
+    this.emit('hit', { by: att.id, to: def.id, dmg, hp: def.hp, x: def.x, z: def.z, first: !this.firstHit });
+    this.firstHit = true;
+    if (def.hp <= 0) this.finish(att.id, 'ko');
+  }
+
+  finish(winnerId, reason) {
+    if (this.status === 'finished') return;
+    this.status = 'finished';
+    this.winnerId = winnerId;
+    this.event = null;
+    this.result = {
+      winnerId, reason, time: Math.round(this.t),
+      players: this.players.map(p => ({ id: p.id, name: p.name, hero: p.hero, hp: p.hp, maxHp: p.maxHp, ...p.stats })),
+    };
+    this.emit('matchEnd', this.result);
+    this.broadcastLobby();
+  }
+
+  // ---------- simulation ----------
+  tick() {
+    if (this.status === 'countdown') {
+      this.countdownLeft -= DT;
+      if (this.countdownLeft <= 0) { this.status = 'active'; this.t = 0; this.emit('go', {}); this.broadcastLobby(); }
+      this.sendState();
+      return;
+    }
+    if (this.status !== 'active') return;
+    this.t += DT;
+    if (this.bot) this.bot.update(DT);
+
+    // chaos events — chosen once on the server, broadcast to everyone
+    if (this.event && this.t >= this.event.until) { this.emit('chaos', { type: null }); this.event = null; }
+    if (this.chaosIdx < GAME.chaosTimes.length && this.t >= GAME.chaosTimes[this.chaosIdx]) {
+      this.chaosIdx++;
+      const type = GAME.chaosEvents[Math.floor(Math.random() * GAME.chaosEvents.length)];
+      this.event = { type, until: this.t + GAME.chaosDuration };
+      this.emit('chaos', { type, duration: GAME.chaosDuration });
+    }
+
+    // delayed hits
+    const due = this.pending.filter(e => e.at <= this.t);
+    this.pending = this.pending.filter(e => e.at > this.t);
+    for (const e of due) { if (this.status === 'active') e.fn(); }
+    if (this.status !== 'active') return;
+
+    const grav = this.event && this.event.type === 'lowgrav' ? GAME.lowGravity : GAME.gravity;
+    for (const p of this.players) {
+      for (const k of ABILITY_KEYS) p.cds[k] = Math.max(0, p.cds[k] - DT);
+      const o = this.opponentOf(p);
+      if (o) p.facing = Math.atan2(o.z - p.z, o.x - p.x); // lock-on facing, like a fighting game
+
+      let vx = 0, vz = 0;
+      if (p.dash && this.t < p.dash.until) {
+        vx = p.dash.vx; vz = p.dash.vz;
+        if (!p.dash.hit && o && Math.hypot(o.x - p.x, o.z - p.z) < 1.4 && Math.abs(o.y - p.y) < GAME.hitHeight) {
+          p.dash.hit = true;
+          this.damage(p, o, p.dash.dmg, p.dash.knock);
+        }
+      } else {
+        p.dash = null;
+        if (this.t >= p.lockUntil) {
+          const sp = HEROES[p.hero].speed * p.mods().speedMul * (this.t < p.slowUntil ? 0.5 : 1);
+          vx = p.input.mx * sp; vz = p.input.mz * sp;
+        }
+      }
+      // jump
+      if (p.input.jump && p.y <= 0.001) p.vy = GAME.jumpVel * (grav === GAME.lowGravity ? 1.15 : 1);
+      p.vy -= grav * DT;
+      p.y = Math.max(0, p.y + p.vy * DT);
+      if (p.y === 0 && p.vy < 0) p.vy = 0;
+
+      p.x += (vx + p.kx) * DT;
+      p.z += (vz + p.kz) * DT;
+      const decay = Math.exp(-6 * DT);
+      p.kx *= decay; p.kz *= decay;
+      // keep inside arena
+      const d = Math.hypot(p.x, p.z), R = GAME.arenaRadius;
+      if (d > R) { p.x *= R / d; p.z *= R / d; }
+    }
+    // simple body separation
+    const [a, b] = this.players;
+    if (a && b) {
+      const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz) || 0.001;
+      if (d < 1.1) { const push = (1.1 - d) / 2; a.x -= dx / d * push; a.z -= dz / d * push; b.x += dx / d * push; b.z += dz / d * push; }
+    }
+
+    // projectiles
+    for (const pr of this.projectiles) {
+      pr.x += pr.vx * DT; pr.z += pr.vz * DT;
+      const owner = this.players.find(p => p.id === pr.owner);
+      const target = owner && this.opponentOf(owner);
+      if (target && Math.hypot(target.x - pr.x, target.z - pr.z) < pr.r + 0.5 && Math.abs(target.y + 1 - pr.y) < GAME.hitHeight) {
+        pr.dead = true;
+        this.damage(owner, target, pr.dmg, pr.knock);
+        if (this.status !== 'active') break;
+      }
+      if (this.t > pr.until || Math.hypot(pr.x, pr.z) > GAME.arenaRadius + 4) pr.dead = true;
+    }
+    this.projectiles = this.projectiles.filter(p => !p.dead);
+
+    if (this.status === 'active' && this.t >= GAME.roundTime) {
+      const [p1, p2] = this.players;
+      const r1 = p1.hp / p1.maxHp, r2 = p2 ? p2.hp / p2.maxHp : 0;
+      this.finish(r1 === r2 ? null : (r1 > r2 ? p1.id : p2.id), 'time');
+    }
+    this.sendState();
+  }
+
+  sendState() {
+    const r = n => Math.round(n * 100) / 100;
+    this.emit('state', {
+      s: this.status,
+      t: r(this.t),
+      cd: r(this.countdownLeft),
+      ev: this.event ? { type: this.event.type, left: r(this.event.until - this.t) } : null,
+      p: this.players.map(p => ({
+        id: p.id, x: r(p.x), y: r(p.y), z: r(p.z), f: r(p.facing), hp: p.hp, mhp: p.maxHp,
+        cd: { basic: r(p.cds.basic), q: r(p.cds.q), e: r(p.cds.e), r: r(p.cds.r) },
+        sh: this.t < p.shieldUntil, rg: this.t < p.rageUntil, sl: this.t < p.slowUntil, iv: this.t < p.invulnUntil,
+        mv: Math.hypot(p.input.mx, p.input.mz) > 0.1 || !!p.dash,
+        la: p.lastAbility, lat: r(this.t - p.lastAbilityAt),
+      })),
+      pr: this.projectiles.map(p => ({ id: p.id, k: p.key, o: p.owner, x: r(p.x), y: r(p.y), z: r(p.z), r: p.r })),
+    });
+  }
+}
+
+function publicWeapon(w) {
+  return { id: w.id, name: w.name, archetype: w.archetype, archetypeLabel: ARCHETYPES[w.archetype].label, color: w.color, object: (w.object && w.object.name) || w.object || null, ability: w.ability, source: w.source };
+}
+
+module.exports = { Room, Player, makeCode, sanitizeName, publicWeapon, DT };
