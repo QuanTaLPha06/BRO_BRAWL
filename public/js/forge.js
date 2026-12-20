@@ -13,7 +13,7 @@ export function onArsenalChange(fn) { listeners.push(fn); }
 function addToArsenal(w) {
   const pub = {
     id: w.id, name: w.name, archetype: w.archetype, archetypeLabel: archetypes[w.archetype] || w.archetype,
-    color: w.color, ability: w.ability, source: w.source, object: w.object?.name || w.object || '',
+    color: w.color, ability: w.ability, source: w.source, object: w.object?.name || w.object || '', token: w.token || null,
   };
   // replace an older forge of the same object + name instead of duplicating it
   const list = getArsenal().filter(x => !(x.name === pub.name && x.object === pub.object));

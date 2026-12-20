@@ -9,6 +9,7 @@ const { SwarmBot } = require('./bot');
 const { forgeRouter, getWeapon: getGeminiWeapon } = require('./forge');
 const { claudeForge, getClaudeWeapon } = require('./forge-claude');
 const getWeapon = (id) => getClaudeWeapon(id) || getGeminiWeapon(id);
+const { signWeapon, verifyWeapon } = require('./weapon-sign');
 
 // optional .env loader (no dependency); real deployments set env vars in the host dashboard
 try { process.loadEnvFile && process.loadEnvFile(path.join(__dirname, '..', '.env')); } catch { /* no .env */ }
@@ -21,6 +22,12 @@ app.use('/vendor/three', express.static(path.join(__dirname, '..', 'node_modules
 app.use('/vendor/three-addons', express.static(path.join(__dirname, '..', 'node_modules', 'three', 'examples', 'jsm')));
 app.get('/api/health', (_req, res) => res.json({ ok: true, rooms: rooms.size }));
 app.get('/api/forge/status', (_req, res) => res.json({ ai: !!(process.env.ANTHROPIC_API_KEY || process.env.GEMINI_API_KEY), provider: process.env.ANTHROPIC_API_KEY ? 'claude' : 'gemini', archetypes: Object.fromEntries(Object.entries(ARCHETYPES).map(([k, v]) => [k, v.label])) }));
+// attach a signed token to every forged weapon so any server instance can accept it on equip
+app.use('/api/forge', (req, res, next) => {
+  const json = res.json.bind(res);
+  res.json = (body) => { if (body && body.weapon && body.weapon.id) body.weapon.token = signWeapon(body.weapon); return json(body); };
+  next();
+});
 app.use(claudeForge(express)); // Claude first; falls through to Gemini on error
 app.use(forgeRouter(express));
 
@@ -138,9 +145,11 @@ io.on('connection', (socket) => {
   };
 
   socket.on('pickHero', inRoom((room, pid, { hero }) => room.setHero(pid, hero)));
-  socket.on('equipWeapon', inRoom((room, pid, { weaponId }) => {
-    // trusted lookup: the client sends only an id; stats come from the server registry
-    room.setWeapon(pid, weaponId ? getWeapon(weaponId) : null);
+  socket.on('equipWeapon', inRoom((room, pid, { weaponId, token }) => {
+    // trusted lookup: registry first, else a server-signed token (works across instances); stats come from config
+    let w = weaponId ? getWeapon(weaponId) : null;
+    if (!w && weaponId) { const t = verifyWeapon(token); if (t && t.id === weaponId) w = t; }
+    room.setWeapon(pid, w);
   }));
   socket.on('ready', inRoom((room, pid, { ready }) => room.setReady(pid, ready)));
   socket.on('input', inRoom((room, pid, inp) => room.handleInput(pid, inp)));

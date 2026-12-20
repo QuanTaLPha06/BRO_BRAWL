@@ -404,7 +404,12 @@ function refreshWeaponSelect() {
   sel.value = getArsenal().some(w => w.id === cur) ? cur : '';
 }
 $('weaponSelect').onchange = () => { store.set('bb_equipped', $('weaponSelect').value); pushWeapon(); };
-function pushWeapon() { refreshWeaponSelect(); socket.emit('equipWeapon', { weaponId: $('weaponSelect').value || null }); }
+function pushWeapon() {
+  refreshWeaponSelect();
+  const id = $('weaponSelect').value || null;
+  const entry = id && getArsenal().find(w => w.id === id);
+  socket.emit('equipWeapon', { weaponId: id, token: entry ? entry.token : null });
+}
 onArsenalChange(() => { refreshWeaponSelect(); if (lobby) pushWeapon(); });
 
 // ---------- results ----------
