@@ -155,7 +155,7 @@ setInterval(() => {
 }, DT * 1000);
 
 const PORT = process.env.PORT !== undefined ? Number(process.env.PORT) : 3000;
-server.listen(PORT, () => {
+if (!process.env.VERCEL) server.listen(PORT, () => {
   console.log(`Bro Brawl running on http://localhost:${PORT}  (Reality Forge AI: ${process.env.GEMINI_API_KEY ? 'ON' : 'OFF - set GEMINI_API_KEY'})`);
 });
 
