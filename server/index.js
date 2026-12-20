@@ -6,7 +6,9 @@ const { Server } = require('socket.io');
 const { HEROES, ARCHETYPES, GAME } = require('./config');
 const { Room, Player, makeCode, sanitizeName, DT } = require('./game');
 const { SwarmBot } = require('./bot');
-const { forgeRouter, getWeapon } = require('./forge');
+const { forgeRouter, getWeapon: getGeminiWeapon } = require('./forge');
+const { claudeForge, getClaudeWeapon } = require('./forge-claude');
+const getWeapon = (id) => getClaudeWeapon(id) || getGeminiWeapon(id);
 
 // optional .env loader (no dependency); real deployments set env vars in the host dashboard
 try { process.loadEnvFile && process.loadEnvFile(path.join(__dirname, '..', '.env')); } catch { /* no .env */ }
@@ -18,7 +20,8 @@ app.use(express.static(path.join(__dirname, '..', 'public')));
 app.use('/vendor/three', express.static(path.join(__dirname, '..', 'node_modules', 'three', 'build')));
 app.use('/vendor/three-addons', express.static(path.join(__dirname, '..', 'node_modules', 'three', 'examples', 'jsm')));
 app.get('/api/health', (_req, res) => res.json({ ok: true, rooms: rooms.size }));
-app.get('/api/forge/status', (_req, res) => res.json({ ai: !!process.env.GEMINI_API_KEY, archetypes: Object.fromEntries(Object.entries(ARCHETYPES).map(([k, v]) => [k, v.label])) }));
+app.get('/api/forge/status', (_req, res) => res.json({ ai: !!(process.env.ANTHROPIC_API_KEY || process.env.GEMINI_API_KEY), provider: process.env.ANTHROPIC_API_KEY ? 'claude' : 'gemini', archetypes: Object.fromEntries(Object.entries(ARCHETYPES).map(([k, v]) => [k, v.label])) }));
+app.use(claudeForge(express)); // Claude first; falls through to Gemini on error
 app.use(forgeRouter(express));
 
 const server = http.createServer(app);

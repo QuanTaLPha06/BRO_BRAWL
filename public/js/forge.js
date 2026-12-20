@@ -41,7 +41,7 @@ function renderWeapon(w) {
   el.style.setProperty('--wc', w.color);
   const conf = w.object?.confidence;
   el.innerHTML = `
-    <span class="src ${w.source === 'manual' ? '' : 'ai'}">${w.source === 'manual' ? 'MANUAL FORGE · NO AI' : 'AI ANALYSIS · GEMINI'}</span>
+    <span class="src ${w.source === 'manual' ? '' : 'ai'}">${w.source === 'manual' ? 'MANUAL FORGE · NO AI' : (w.source === 'claude' ? 'AI ANALYSIS · CLAUDE' : 'AI ANALYSIS · GEMINI')}</span>
     <h3>${esc(w.name)}</h3>
     <p>${esc(w.description)}</p>
     <dl>
