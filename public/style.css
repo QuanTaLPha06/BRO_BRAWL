@@ -257,3 +257,8 @@ details summary { cursor: pointer; color: var(--muted); font-weight: 600; }
   .fighter .nm { font-size: 14px; }
   .swarm { top: 84px; right: 10px; font-size: 12px; }
 }
+
+/* forged-weapon ult (F) */
+.ab.ab-weapon .cdt { font-size: 16px; }
+.ab.ult-ready { animation: ultPulse .7s ease-in-out infinite alternate; }
+@keyframes ultPulse { from { transform: scale(1); filter: brightness(1); } to { transform: scale(1.12); filter: brightness(1.5); } }

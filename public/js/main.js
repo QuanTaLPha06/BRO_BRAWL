@@ -270,6 +270,11 @@ socket.on('weapons', (map) => {
   else match.players.forEach((p, i) => { const el = $('hudP' + i)?.querySelector('.status'); if (el) el.textContent = p.weapon ? '🗡 ' + p.weapon.name : ''; });
 });
 
+socket.on('ultReady', ({ id, name }) => {
+  if (!match) return;
+  if (id === you) { toast(`⚡ ${name} ULT READY — press F!`); sfx('shield'); say('special'); }
+});
+
 socket.on('go', () => { $('countdown').textContent = 'FIGHT!'; pop($('countdown')); sfx('go'); say('go'); setTimeout(() => { $('countdown').textContent = ''; }, 800); });
 
 socket.on('state', (st) => {
@@ -476,6 +481,15 @@ function updateHud(st) {
       const myW = match.players.find(p => p.id === you).weapon;
       const maxCd = k === 'f' ? ((CFG.weaponAttacks || {})[myW?.archetype]?.cd || 1) : h[k].cd;
       el.querySelector('.cdv').style.height = cd > 0 ? Math.min(100, cd / maxCd * 100) + '%' : '0';
+      if (k === 'f') {
+        const need = CFG.game.ultCharge || 20, uc = me.uc || 0;
+        const charged = uc >= need;
+        el.querySelector('.cdv').style.height = charged ? (cd > 0 ? Math.min(100, cd / maxCd * 100) + '%' : '0') : (100 - uc / need * 100) + '%';
+        el.querySelector('.cdt').textContent = charged ? (cd > 0.05 ? Math.ceil(cd) : 'ULT') : `${uc}/${need}`;
+        el.classList.toggle('ready', charged && cd <= 0);
+        el.classList.toggle('ult-ready', charged && cd <= 0);
+        continue;
+      }
       el.querySelector('.cdt').textContent = cd > 0.05 && k !== 'basic' ? Math.ceil(cd) : '';
       el.classList.toggle('ready', cd <= 0);
     }

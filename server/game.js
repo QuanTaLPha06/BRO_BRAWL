@@ -76,6 +76,7 @@ class Player {
     this.hitstunUntil = 0;
     this.combo = 0; this.lastComboAt = -10;
     this.stats = { damage: 0, hits: 0, skills: 0 };
+    this.ult = 0; // forged-weapon ult charge (damage dealt since last use)
   }
 
   mods() {
@@ -305,6 +306,8 @@ class Room {
     let def = HEROES[p.hero][key];
     if (key === 'f') {
       if (!p.weapon || !WEAPON_ATTACKS[p.weapon.archetype]) return; // weapon attack needs an equipped weapon
+      if (p.ult < GAME.ultCharge) return; // ult not charged yet
+      p.ult = 0;
       def = { ...WEAPON_ATTACKS[p.weapon.archetype], name: p.weapon.ability || p.weapon.name };
     }
     const m = p.mods();
@@ -398,6 +401,11 @@ class Room {
     const dmg = Math.max(1, Math.round(base * mul));
     def.hp = Math.max(0, def.hp - dmg);
     att.stats.damage += dmg; att.stats.hits++;
+    if (att.weapon && att.lastAbility !== 'f') {
+      const was = att.ult;
+      att.ult = Math.min(GAME.ultCharge, att.ult + dmg);
+      if (was < GAME.ultCharge && att.ult >= GAME.ultCharge) this.emit('ultReady', { id: att.id, name: att.weapon.name });
+    }
     // combo: consecutive hits by the attacker; getting hit breaks your own combo
     att.combo = this.t - att.lastComboAt <= GAME.comboWindow ? att.combo + 1 : 1;
     att.lastComboAt = this.t;
@@ -529,6 +537,7 @@ class Room {
       p: this.players.map(p => ({
         id: p.id, x: r(p.x), y: r(p.y), z: r(p.z), f: r(p.facing), hp: p.hp, mhp: p.maxHp,
         cd: { basic: r(p.cds.basic), q: r(p.cds.q), e: r(p.cds.e), r: r(p.cds.r), f: r(p.cds.f) },
+        uc: p.ult,
         sh: this.t < p.shieldUntil, rg: this.t < p.rageUntil, sl: this.t < p.slowUntil, iv: this.t < p.invulnUntil,
         mv: Math.hypot(p.input.mx, p.input.mz) > 0.1 || !!p.dash,
         la: p.lastAbility, lat: r(this.t - p.lastAbilityAt),

@@ -56,6 +56,7 @@ const GAME = {
   surgeMul: 1.5,
   hitstun: 0.18, // seconds a victim is locked after an unblocked hit (not while dashing)
   comboWindow: 2.5, // a combo drops if the attacker lands nothing for this long
+  ultCharge: 20, // damage a player must deal to unlock their forged-weapon ult (F)
   reconnectGrace: 20, // seconds a disconnected player's seat is held mid-match before forfeit
 };
 
