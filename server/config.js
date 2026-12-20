@@ -52,8 +52,23 @@ const GAME = {
   hitHeight: 1.4, // vertical tolerance for hits (jumping can dodge ground attacks)
   chaosTimes: [25, 58], // seconds into the round when a chaos event starts
   chaosDuration: 12,
-  chaosEvents: ['lowgrav', 'surge'],
+  chaosEvents: ['lowgrav', 'surge', 'roulette'],
   surgeMul: 1.5,
+  hitstun: 0.18, // seconds a victim is locked after an unblocked hit (not while dashing)
+  comboWindow: 2.5, // a combo drops if the attacker lands nothing for this long
+  reconnectGrace: 20, // seconds a disconnected player's seat is held mid-match before forfeit
 };
 
-module.exports = { HEROES, ARCHETYPES, GAME };
+// Weapon Roulette chaos event: temporary loaner weapons. Stats still come from ARCHETYPES only.
+const ROULETTE_WEAPONS = {
+  heavy_melee: { name: 'ROULETTE HAMMER',  color: '#ff6a2b', ability: 'Lucky Slam',      object: 'Giant Mallet' },
+  light_melee: { name: 'ROULETTE DAGGERS', color: '#ffd23f', ability: 'Quick Cuts',      object: 'Twin Daggers' },
+  projectile:  { name: 'ROULETTE SLINGER', color: '#4cd964', ability: 'Rapid Fire',      object: 'Slingshot' },
+  energy:      { name: 'ROULETTE BLASTER', color: '#29c6ff', ability: 'Plasma Burst',    object: 'Ray Gun' },
+  sonic:       { name: 'ROULETTE BOOMBOX', color: '#ff4fd8', ability: 'Bass Drop',       object: 'Boombox' },
+  shield:      { name: 'ROULETTE BULWARK', color: '#9aa7b8', ability: 'Iron Wall',       object: 'Tower Shield' },
+  gravity:     { name: 'ROULETTE SINGULARITY', color: '#8b5cff', ability: 'Event Horizon', object: 'Black Hole Orb' },
+  precision:   { name: 'ROULETTE RAPIER',  color: '#f2f2f2', ability: 'Pinpoint Thrust', object: 'Rapier' },
+};
+
+module.exports = { HEROES, ARCHETYPES, GAME, ROULETTE_WEAPONS };

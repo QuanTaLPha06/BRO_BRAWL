@@ -34,11 +34,15 @@
           </div>
           <button class="btn" id="btnPractice">🤖 Practice vs AI Swarm</button>
           <button class="btn ghost" id="btnForge">🔧 Reality Forge</button>
-          <button class="btn ghost" id="btnHow">❔ How to Play</button>
+          <div class="btn-pair">
+            <button class="btn ghost" id="btnHow">❔ How to Play</button>
+            <button class="btn ghost" id="btnSettings">⚙ Settings</button>
+          </div>
         </div>
         <p id="menuError" class="error"></p>
       </div>
       <div class="menu-right">
+        <div class="profile-card" id="profileCard"></div>
         <h2 class="section-title">Our 3 Heroes</h2>
         <div id="heroShowcase" class="hero-showcase"></div>
       </div>
@@ -54,7 +58,10 @@
           <div class="muted">ROOM CODE</div>
           <div class="room-code" id="roomCode">----</div>
         </div>
-        <button class="btn small" id="btnCopy">Copy code</button>
+        <div class="invite">
+          <div class="muted">INVITE LINK</div>
+          <div class="invite-row"><input id="inviteLink" readonly aria-label="Invite link" /><button class="btn small" id="btnCopy">Copy link</button></div>
+        </div>
         <div class="grow"></div>
         <button class="btn ghost small" id="btnLeave">Leave</button>
       </div>
@@ -125,6 +132,10 @@
     <div class="countdown" id="countdown"></div>
     <div class="swarm" id="swarmTag"></div>
     <div class="caption" id="caption"></div>
+    <div class="dc-banner" id="dcBanner"></div>
+    <div class="combo" id="comboPop"></div>
+    <div class="fps" id="fpsBox"></div>
+    <button class="gear" id="btnGear" title="Settings (Esc)" aria-label="Settings">⚙</button>
     <div class="abilities" id="abilityBar"></div>
     <div class="controls-hint">WASD move · Space jump · J / Click attack · Q E R skills</div>
   </section>
@@ -141,6 +152,7 @@
         <button class="btn" id="btnToLobby">Change hero</button>
         <button class="btn ghost" id="btnToMenu">Main menu</button>
       </div>
+      <div class="rematch-state" id="rematchState"></div>
       <p class="muted" id="rematchHint"></p>
     </div>
   </section>
@@ -163,6 +175,24 @@
       <p class="muted">Chaos Events strike mid-fight: <b>Low Gravity</b> (moon jumps) and <b>Power Surge</b> (+50% damage).</p>
       <button class="btn primary" id="btnHowClose">Let's brawl</button>
     </div>
+  </div>
+
+  <!-- SETTINGS -->
+  <div id="settingsModal" class="modal">
+    <div class="modal-card settings">
+      <h2>Settings</h2>
+      <label class="set-row"><span>Sound</span><button class="btn small" id="setMute" aria-pressed="false">On</button></label>
+      <label class="set-row"><span>Graphics quality</span>
+        <select id="setQuality"><option value="high">High</option><option value="low">Low (faster)</option></select></label>
+      <label class="set-row"><span>Show FPS</span><button class="btn small" id="setFps" aria-pressed="false">Off</button></label>
+      <button class="btn primary" id="btnSettingsClose">Done</button>
+    </div>
+  </div>
+
+  <!-- RECONNECT -->
+  <div id="reconnectOverlay" class="overlay" role="alert">
+    <div class="overlay-card"><div class="spinner"></div><h2>Reconnecting…</h2><p class="muted">Hold tight, getting you back into the fight.</p>
+      <button class="btn ghost small" id="btnGiveUp">Give up</button></div>
   </div>
 
   <div id="toast" class="toast"></div>

@@ -4,7 +4,7 @@ const http = require('http');
 const express = require('express');
 const { Server } = require('socket.io');
 const { HEROES, ARCHETYPES, GAME } = require('./config');
-const { Room, Player, makeCode, DT } = require('./game');
+const { Room, Player, makeCode, sanitizeName, DT } = require('./game');
 const { SwarmBot } = require('./bot');
 const { forgeRouter, getWeapon } = require('./forge');
 
@@ -26,15 +26,30 @@ const io = new Server(server, { cors: { origin: false } });
 const rooms = new Map();
 const HERO_IDS = Object.keys(HEROES);
 
-function leave(socket) {
-  const code = socket.data.room;
-  if (!code) return;
-  const room = rooms.get(code);
-  socket.leave('room:' + code);
+// Socket ids change on reconnect, so each socket maps to a stable player id (socket.data.pid).
+function dropPlayer(room, pid) {
+  room.removePlayer(pid);
+  if (!room.players.some(p => !p.isBot)) rooms.delete(room.code);
+}
+
+// holdSeat: a dropped connection mid-match keeps the seat for GAME.reconnectGrace seconds.
+function leave(socket, { holdSeat = false } = {}) {
+  const code = socket.data.room, pid = socket.data.pid;
   socket.data.room = null;
+  socket.data.pid = null;
+  if (!code) return;
+  socket.leave('room:' + code);
+  const room = rooms.get(code);
   if (!room) return;
-  room.removePlayer(socket.id);
-  if (!room.players.some(p => !p.isBot)) rooms.delete(code);
+  if (holdSeat && room.canHoldSeat(pid)) {
+    room.disconnectPlayer(pid, () => { if (rooms.get(code) === room) dropPlayer(room, pid); });
+  } else {
+    dropPlayer(room, pid);
+  }
+}
+
+function sendJoined(socket, room, p) {
+  socket.emit('joined', { code: room.code, you: p.id, practice: room.practice, token: p.token });
 }
 
 io.on('connection', (socket) => {
@@ -47,12 +62,14 @@ io.on('connection', (socket) => {
 
   function join(room, name) {
     leave(socket);
-    const p = new Player(socket.id, name);
+    const p = new Player(null, name);
     p.hero = HERO_IDS[room.players.length % HERO_IDS.length];
     if (!room.addPlayer(p)) return socket.emit('errorMsg', 'That room is full.');
+    p.socketId = socket.id;
     socket.join(room.channel);
     socket.data.room = room.code;
-    socket.emit('joined', { code: room.code, you: socket.id, practice: room.practice });
+    socket.data.pid = p.id;
+    sendJoined(socket, room, p);
     room.broadcastLobby();
   }
 
@@ -84,24 +101,51 @@ io.on('connection', (socket) => {
     join(room, name);
   });
 
+  // reattach to a held seat (or take it over from a stale socket) using the secret token
+  socket.on('rejoin', ({ code, token, name } = {}) => {
+    if (!ok()) return;
+    const room = rooms.get(String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, ''));
+    const p = room && room.findByToken(String(token || ''));
+    if (!p) return socket.emit('errorMsg', 'Could not rejoin that match - it may have ended.');
+    if (socket.data.room === room.code && socket.data.pid === p.id) return; // already attached
+    // detach a stale socket still holding this seat (e.g. the server hasn't noticed it died yet)
+    const old = p.socketId && p.socketId !== socket.id && io.sockets.sockets.get(p.socketId);
+    if (old) { old.leave(room.channel); old.data.room = null; old.data.pid = null; old.disconnect(true); }
+    if (socket.data.room) leave(socket);
+    p.socketId = socket.id;
+    socket.join(room.channel);
+    socket.data.room = room.code;
+    socket.data.pid = p.id;
+    if (name && p.name === 'Bro') p.name = sanitizeName(name);
+    const wasDisconnected = !p.connected;
+    if (wasDisconnected) room.reconnectPlayer(p.id);
+    sendJoined(socket, room, p);
+    room.broadcastLobby();
+    if (room.status === 'countdown' || room.status === 'active') {
+      socket.emit('matchStart', room.resumePayload());
+      socket.emit('weapons', room.publicWeapons());
+      if (room.event) socket.emit('chaos', { type: room.event.type, duration: Math.max(0, room.event.until - room.t) });
+    }
+  });
+
   const inRoom = (fn) => (data) => {
     if (!ok()) return;
     const room = rooms.get(socket.data.room);
-    if (room) fn(room, data || {});
+    if (room && socket.data.pid) fn(room, socket.data.pid, data || {});
   };
 
-  socket.on('pickHero', inRoom((room, { hero }) => room.setHero(socket.id, hero)));
-  socket.on('equipWeapon', inRoom((room, { weaponId }) => {
+  socket.on('pickHero', inRoom((room, pid, { hero }) => room.setHero(pid, hero)));
+  socket.on('equipWeapon', inRoom((room, pid, { weaponId }) => {
     // trusted lookup: the client sends only an id; stats come from the server registry
-    room.setWeapon(socket.id, weaponId ? getWeapon(weaponId) : null);
+    room.setWeapon(pid, weaponId ? getWeapon(weaponId) : null);
   }));
-  socket.on('ready', inRoom((room, { ready }) => room.setReady(socket.id, ready)));
-  socket.on('input', inRoom((room, inp) => room.handleInput(socket.id, inp)));
-  socket.on('ability', inRoom((room, { key }) => room.handleAbility(socket.id, key)));
-  socket.on('rematch', inRoom((room) => room.voteRematch(socket.id)));
-  socket.on('toLobby', inRoom((room) => room.backToLobby(socket.id)));
+  socket.on('ready', inRoom((room, pid, { ready }) => room.setReady(pid, ready)));
+  socket.on('input', inRoom((room, pid, inp) => room.handleInput(pid, inp)));
+  socket.on('ability', inRoom((room, pid, { key }) => room.handleAbility(pid, key)));
+  socket.on('rematch', inRoom((room, pid) => room.voteRematch(pid)));
+  socket.on('toLobby', inRoom((room, pid) => room.backToLobby(pid)));
   socket.on('leaveRoom', () => leave(socket));
-  socket.on('disconnect', () => { clearInterval(refill); leave(socket); });
+  socket.on('disconnect', () => { clearInterval(refill); leave(socket, { holdSeat: true }); });
 });
 
 setInterval(() => {

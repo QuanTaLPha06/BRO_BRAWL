@@ -1,5 +1,6 @@
 // Authoritative room + match simulation. Clients only send intents (move vector, jump, ability key).
-const { HEROES, ARCHETYPES, GAME } = require('./config');
+const crypto = require('crypto');
+const { HEROES, ARCHETYPES, GAME, ROULETTE_WEAPONS } = require('./config');
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const DT = 1 / GAME.tickRate;
@@ -20,11 +21,35 @@ function sanitizeName(n) {
   return s || 'Bro';
 }
 
+const newPlayerId = () => 'p' + crypto.randomBytes(6).toString('hex');
+const newToken = () => crypto.randomBytes(18).toString('base64url');
+
+function tokensEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  const x = Buffer.from(a), y = Buffer.from(b);
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+}
+
+let rouletteSeq = 0;
+function rouletteWeapon(archetype) {
+  const r = ROULETTE_WEAPONS[archetype] || ROULETTE_WEAPONS.light_melee;
+  return {
+    id: `roulette-${archetype}-${++rouletteSeq}`, name: r.name, archetype, color: r.color, ability: r.ability,
+    description: 'A loaner from the Weapon Roulette. Enjoy it while it lasts!',
+    object: { name: r.object, confidence: 1, materials: [] }, source: 'roulette',
+  };
+}
+
 class Player {
+  // id is a stable, public player id (NOT the socket id) so a player can reconnect on a new socket.
   constructor(id, name, isBot = false) {
-    this.id = id;
+    this.id = id || newPlayerId();
     this.name = sanitizeName(name);
     this.isBot = isBot;
+    this.token = isBot ? null : newToken(); // secret reconnect token, only ever sent to its owner
+    this.connected = true;
+    this.graceTimer = null;
+    this.rouletteSaved = undefined; // original weapon while a roulette loaner is active
     this.hero = 'rex';
     this.ready = false;
     this.weapon = null; // trusted weapon object from forge registry
@@ -48,6 +73,8 @@ class Player {
     this.dash = null; // {vx, vz, until, dmg, hit}
     this.lockUntil = 0; // brief root during casts
     this.lastAbility = null; this.lastAbilityAt = -10;
+    this.hitstunUntil = 0;
+    this.combo = 0; this.lastComboAt = -10;
     this.stats = { damage: 0, hits: 0, skills: 0 };
   }
 
@@ -88,7 +115,7 @@ class Room {
     return {
       code: this.code, practice: this.practice, status: this.status,
       players: this.players.map(p => ({
-        id: p.id, name: p.name, hero: p.hero, ready: p.ready, isBot: p.isBot,
+        id: p.id, name: p.name, hero: p.hero, ready: p.ready, isBot: p.isBot, connected: p.connected,
         weapon: p.weapon ? publicWeapon(p.weapon) : null, wantsRematch: p.wantsRematch,
       })),
     };
@@ -103,9 +130,55 @@ class Room {
     return true;
   }
 
+  get(id) { return this.players.find(q => q.id === id) || null; }
+
+  findByToken(token) { return this.players.find(q => !q.isBot && tokensEqual(q.token, token)) || null; }
+
+  // Should a socket drop hold this player's seat (instead of removing them right away)?
+  canHoldSeat(id) {
+    const p = this.get(id);
+    if (!p || (this.status !== 'countdown' && this.status !== 'active')) return false;
+    const o = this.opponentOf(p);
+    return !!o && (o.isBot || o.connected);
+  }
+
+  // Keep the seat for GAME.reconnectGrace seconds; onExpire runs if the player never comes back.
+  disconnectPlayer(id, onExpire) {
+    const p = this.get(id);
+    if (!p) return;
+    p.connected = false;
+    p.input = { mx: 0, mz: 0, jump: false };
+    clearTimeout(p.graceTimer);
+    const grace = GAME.reconnectGrace;
+    p.graceTimer = setTimeout(() => { p.graceTimer = null; if (!p.connected) onExpire(); }, grace * 1000);
+    if (p.graceTimer.unref) p.graceTimer.unref();
+    this.emit('opponentDisconnected', { name: p.name, grace });
+    this.broadcastLobby();
+  }
+
+  reconnectPlayer(id) {
+    const p = this.get(id);
+    if (!p) return;
+    p.connected = true;
+    clearTimeout(p.graceTimer); p.graceTimer = null;
+    this.emit('opponentReconnected', { name: p.name });
+  }
+
+  publicWeapons() {
+    const out = {};
+    for (const p of this.players) out[p.id] = p.weapon ? publicWeapon(p.weapon) : null;
+    return out;
+  }
+
+  matchPlayers() {
+    return this.players.map(p => ({ id: p.id, name: p.name, hero: p.hero, maxHp: p.maxHp, weapon: p.weapon ? publicWeapon(p.weapon) : null }));
+  }
+
   removePlayer(id) {
     const p = this.players.find(q => q.id === id);
     if (!p) return;
+    clearTimeout(p.graceTimer); p.graceTimer = null;
+    if (p.rouletteSaved !== undefined) { p.weapon = p.rouletteSaved; p.rouletteSaved = undefined; }
     this.players = this.players.filter(q => q !== p);
     if (this.status === 'active' || this.status === 'countdown') {
       const other = this.players[0];
@@ -158,6 +231,7 @@ class Room {
   }
 
   startCountdown() {
+    this.endRoulette(false);
     this.status = 'countdown';
     this.countdownLeft = GAME.countdown;
     this.t = 0;
@@ -171,16 +245,52 @@ class Room {
     this.players.forEach((p, i) => { p.resetForMatch(i); p.wantsRematch = false; });
     if (this.bot) this.bot.reset();
     this.broadcastLobby();
-    this.emit('matchStart', {
-      players: this.players.map(p => ({ id: p.id, name: p.name, hero: p.hero, maxHp: p.maxHp, weapon: p.weapon ? publicWeapon(p.weapon) : null })),
-      countdown: GAME.countdown, roundTime: GAME.roundTime,
-    });
+    this.emit('matchStart', { players: this.matchPlayers(), countdown: GAME.countdown, roundTime: GAME.roundTime, resume: false });
+  }
+
+  // matchStart payload for a player reconnecting into a match already in progress
+  resumePayload() {
+    return {
+      players: this.matchPlayers(), countdown: this.status === 'countdown' ? Math.max(0, this.countdownLeft) : 0,
+      roundTime: GAME.roundTime, resume: true,
+    };
+  }
+
+  // ---------- chaos events ----------
+  startChaos(type) {
+    this.endRoulette(true);
+    this.event = { type, until: this.t + GAME.chaosDuration };
+    this.emit('chaos', { type, duration: GAME.chaosDuration });
+    if (type === 'roulette') {
+      const keys = Object.keys(ARCHETYPES);
+      for (const p of this.players) {
+        p.rouletteSaved = p.weapon;
+        p.weapon = rouletteWeapon(keys[Math.floor(Math.random() * keys.length)]);
+      }
+      this.emit('weapons', this.publicWeapons());
+    }
+  }
+
+  endChaos() {
+    this.event = null;
+    this.emit('chaos', { type: null });
+    this.endRoulette(true);
+  }
+
+  // Restore every player's own weapon. Safe to call any time; only emits if something changed.
+  endRoulette(notify) {
+    let changed = false;
+    for (const p of this.players) {
+      if (p.rouletteSaved !== undefined) { p.weapon = p.rouletteSaved; p.rouletteSaved = undefined; changed = true; }
+    }
+    if (changed && notify) this.emit('weapons', this.publicWeapons());
+    return changed;
   }
 
   // ---------- intents from clients ----------
   handleInput(id, inp) {
     const p = this.players.find(q => q.id === id);
-    if (!p || !inp) return;
+    if (!p || !inp || !p.connected) return;
     let mx = Number(inp.mx) || 0, mz = Number(inp.mz) || 0;
     const len = Math.hypot(mx, mz);
     if (len > 1) { mx /= len; mz /= len; }
@@ -284,12 +394,21 @@ class Room {
     const dmg = Math.max(1, Math.round(base * mul));
     def.hp = Math.max(0, def.hp - dmg);
     att.stats.damage += dmg; att.stats.hits++;
+    // combo: consecutive hits by the attacker; getting hit breaks your own combo
+    att.combo = this.t - att.lastComboAt <= GAME.comboWindow ? att.combo + 1 : 1;
+    att.lastComboAt = this.t;
+    def.combo = 0;
+    // hitstun: brief lock on the victim, unless they're mid-dash (dashes carry through)
+    if (!(def.dash && this.t < def.dash.until)) {
+      def.hitstunUntil = this.t + GAME.hitstun;
+      def.lockUntil = Math.max(def.lockUntil, def.hitstunUntil);
+    }
     const ang = Math.atan2(def.z - att.z, def.x - att.x);
     const k = knock * am.knockMul;
     def.kx += Math.cos(ang) * k; def.kz += Math.sin(ang) * k;
     const slow = (opts.slow || 0) + (am.slowOnHit || 0);
     if (slow) def.slowUntil = Math.max(def.slowUntil, this.t + slow);
-    this.emit('hit', { by: att.id, to: def.id, dmg, hp: def.hp, x: def.x, z: def.z, first: !this.firstHit });
+    this.emit('hit', { by: att.id, to: def.id, dmg, hp: def.hp, x: def.x, z: def.z, first: !this.firstHit, combo: att.combo });
     this.firstHit = true;
     if (def.hp <= 0) this.finish(att.id, 'ko');
   }
@@ -298,7 +417,8 @@ class Room {
     if (this.status === 'finished') return;
     this.status = 'finished';
     this.winnerId = winnerId;
-    this.event = null;
+    if (this.event) { this.event = null; this.emit('chaos', { type: null }); }
+    this.endRoulette(true); // roulette loaners never leak past the match
     this.result = {
       winnerId, reason, time: Math.round(this.t),
       players: this.players.map(p => ({ id: p.id, name: p.name, hero: p.hero, hp: p.hp, maxHp: p.maxHp, ...p.stats })),
@@ -320,12 +440,10 @@ class Room {
     if (this.bot) this.bot.update(DT);
 
     // chaos events — chosen once on the server, broadcast to everyone
-    if (this.event && this.t >= this.event.until) { this.emit('chaos', { type: null }); this.event = null; }
+    if (this.event && this.t >= this.event.until) this.endChaos();
     if (this.chaosIdx < GAME.chaosTimes.length && this.t >= GAME.chaosTimes[this.chaosIdx]) {
       this.chaosIdx++;
-      const type = GAME.chaosEvents[Math.floor(Math.random() * GAME.chaosEvents.length)];
-      this.event = { type, until: this.t + GAME.chaosDuration };
-      this.emit('chaos', { type, duration: GAME.chaosDuration });
+      this.startChaos(GAME.chaosEvents[Math.floor(Math.random() * GAME.chaosEvents.length)]);
     }
 
     // delayed hits
@@ -410,6 +528,7 @@ class Room {
         sh: this.t < p.shieldUntil, rg: this.t < p.rageUntil, sl: this.t < p.slowUntil, iv: this.t < p.invulnUntil,
         mv: Math.hypot(p.input.mx, p.input.mz) > 0.1 || !!p.dash,
         la: p.lastAbility, lat: r(this.t - p.lastAbilityAt),
+        dc: !p.connected, hs: this.t < p.hitstunUntil,
       })),
       pr: this.projectiles.map(p => ({ id: p.id, k: p.key, o: p.owner, x: r(p.x), y: r(p.y), z: r(p.z), r: p.r })),
     });
@@ -420,4 +539,4 @@ function publicWeapon(w) {
   return { id: w.id, name: w.name, archetype: w.archetype, archetypeLabel: ARCHETYPES[w.archetype].label, color: w.color, object: (w.object && w.object.name) || w.object || null, ability: w.ability, source: w.source };
 }
 
-module.exports = { Room, Player, makeCode, sanitizeName, publicWeapon, DT };
+module.exports = { Room, Player, makeCode, sanitizeName, publicWeapon, rouletteWeapon, DT };
