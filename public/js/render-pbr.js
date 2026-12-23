@@ -271,7 +271,7 @@ export function makePBRBrushedMetalMaps(repeatX = 2, repeatY = 2) {
   const hC = makeCanvas(S, S, (g) => {
     g.fillStyle = '#808080'; g.fillRect(0, 0, S, S);
     for (let y = 0; y < S; y++) {
-      const v = 108 + Math.floor(rnd() * 42);
+      const v = 122 + Math.floor(rnd() * 12);
       g.fillStyle = `rgb(${v},${v},${v})`;
       g.fillRect(0, y, S, 1);
     }
@@ -279,7 +279,7 @@ export function makePBRBrushedMetalMaps(repeatX = 2, repeatY = 2) {
   const rC = makeCanvas(S, S, (g) => {
     g.fillStyle = '#404040'; g.fillRect(0, 0, S, S); // ~0.25 brushed metal
     for (let y = 0; y < S; y++) {
-      const v = 42 + Math.floor(rnd() * 68);
+      const v = 60 + Math.floor(rnd() * 20);
       g.fillStyle = `rgb(${v},${v},${v})`;
       g.fillRect(0, y, S, 1);
     }
@@ -328,16 +328,13 @@ export function createArenaReflectionProbe(renderer, scene, y = 2.0) {
   cubeCam.position.set(0, y, 0);
 
   let pmremRT = null;
+  const pmrem = new THREE.PMREMGenerator(renderer);
   function capture(hideObjects = []) {
     const savedVis = hideObjects.map((o) => o && o.visible);
     hideObjects.forEach((o) => { if (o) o.visible = false; });
     try {
       cubeCam.update(renderer, scene);
-      const pmrem = new THREE.PMREMGenerator(renderer);
-      const nextRT = pmrem.fromCubemap(cubeRT.texture);
-      pmrem.dispose();
-      if (pmremRT) pmremRT.dispose();
-      pmremRT = nextRT;
+      pmremRT = pmrem.fromCubemap(cubeRT.texture, pmremRT);
       return pmremRT.texture;
     } finally {
       hideObjects.forEach((o, i) => { if (o) o.visible = savedVis[i]; });
@@ -346,6 +343,7 @@ export function createArenaReflectionProbe(renderer, scene, y = 2.0) {
 
   function dispose() {
     cubeRT.dispose();
+    pmrem.dispose();
     if (pmremRT) pmremRT.dispose();
   }
 

@@ -95,6 +95,50 @@ export function makeShared(rimColor) {
 // Common shader tail so custom ShaderMaterials match the renderer's tone mapping in both pipelines.
 export const SHADER_TAIL = '\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n';
 
+// Merge sibling meshes that share a material into one draw call. `keep` holds objects that animation code moves.
+export function mergeSiblings(root, keep = new Set()) {
+  const parents = [];
+  root.traverse(o => parents.push(o));
+  for (const parent of parents) {
+    const buckets = new Map();
+    for (const o of parent.children) {
+      if (!o.isMesh || o.isInstancedMesh || keep.has(o) || o.children.length || !o.visible || Array.isArray(o.material)) continue;
+      const key = `${o.material.uuid}|${o.castShadow}|${o.receiveShadow}|${o.renderOrder}`;
+      if (!buckets.has(key)) buckets.set(key, []);
+      buckets.get(key).push(o);
+    }
+    for (const list of buckets.values()) {
+      if (list.length < 2) continue;
+      const geos = list.map(o => {
+        o.updateMatrix();
+        const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+        for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') g.deleteAttribute(k);
+        if (!g.attributes.normal) g.computeVertexNormals();
+        if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+        g.applyMatrix4(o.matrix);
+        if (o.matrix.determinant() < 0) flipWinding(g); // mirrored parts
+        return g;
+      });
+      const merged = mergeGeometries(geos, false);
+      geos.forEach(g => g.dispose());
+      if (!merged) continue;
+      const first = list[0];
+      const mesh = new THREE.Mesh(merged, first.material);
+      mesh.castShadow = first.castShadow; mesh.receiveShadow = first.receiveShadow; mesh.renderOrder = first.renderOrder;
+      for (const o of list) { parent.remove(o); if (!o.geometry.userData?.shared) o.geometry.dispose(); }
+      parent.add(mesh);
+    }
+  }
+}
+function flipWinding(g) {
+  for (const a of Object.values(g.attributes)) {
+    for (let i = 0; i < a.count; i += 3) for (let k = 0; k < a.itemSize; k++) {
+      const i1 = (i + 1) * a.itemSize + k, i2 = (i + 2) * a.itemSize + k;
+      const t = a.array[i1]; a.array[i1] = a.array[i2]; a.array[i2] = t;
+    }
+  }
+}
+
 export function disposeObject(root) {
   root.traverse(o => {
     if (o.geometry && !o.geometry.userData?.shared) o.geometry.dispose();

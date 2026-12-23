@@ -132,7 +132,7 @@ function heroCard(h, opts = {}) {
 const keys = new Set();
 const settings = {
   muted: store.get('bb_muted', '0') === '1',
-  quality: store.get('bb_quality', 'high') === 'low' ? 'low' : 'high',
+  quality: ['low', 'medium', 'high', 'ultra'].includes(store.get('bb_quality', 'auto')) ? store.get('bb_quality', 'auto') : 'auto',
   fps: store.get('bb_fps', '0') === '1',
 };
 let fpsTimer = null;

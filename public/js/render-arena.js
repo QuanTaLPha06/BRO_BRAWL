@@ -1,7 +1,7 @@
 // Skyforge Stadium: tiered floating stone arena in a purple/pink sunset sky.
 // Static geometry is merged per material (StaticBatch) and decor is instanced to keep draw calls ~25.
 import * as THREE from 'three';
-import { canvasTex, rng, StaticBatch, tint, jitter, SHADER_TAIL } from './render-util.js';
+import { mergeSiblings, canvasTex, rng, StaticBatch, tint, jitter, SHADER_TAIL } from './render-util.js';
 import { heightToNormalTex, makePBRBrickMaps, makePBRBrushedMetalMaps } from './render-pbr.js';
 
 const R = 13;            // gameplay radius (do not change)
@@ -95,7 +95,7 @@ function floorTextures() {
       const dist = Math.hypot(x - 256, y - 256) / 256;
       const hVal = bData[idx] / 255;
       // Central rune marble plaza is semi-glossy (0.22-0.36); outer worn stone is matte (0.72-0.94); cracks/seams catch subtle sheen
-      let rough = dist < 0.33 ? 0.24 + (1 - hVal) * 0.22 : (hVal < 0.25 ? 0.38 : 0.68 + (1 - hVal) * 0.26);
+      let rough = dist < 0.33 ? 0.48 + (1 - hVal) * 0.2 : (hVal < 0.25 ? 0.38 : 0.68 + (1 - hVal) * 0.26);
       // Damp sunset specular puddles scattered near inner ring
       const puddle = Math.sin(x * 0.042 + 1.1) * Math.cos(y * 0.039 - 0.7) + Math.sin((x + y) * 0.025) * 0.5;
       if (puddle > 0.92 && dist > 0.3 && dist < 0.85) rough = Math.min(rough, 0.16);
@@ -572,7 +572,7 @@ export function buildArena(scene) {
   const runeU = { uTime: uniforms.uTime, uPulse: { value: 0 }, uRoulette: { value: 0 }, uBoost: { value: 1 }, uColA: { value: new THREE.Color(0.16, 0.85, 1.45) }, uColB: { value: new THREE.Color(1.6, 1.05, 0.3) }, uColC: { value: new THREE.Color(2.8, 2.0, 0.5) } };
   const rune = new THREE.Mesh(new THREE.PlaneGeometry(27.4, 27.4), new THREE.ShaderMaterial({ uniforms: runeU, vertexShader: RUNE_VS, fragmentShader: RUNE_FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
   rune.rotation.x = -Math.PI / 2; rune.position.y = 0.015; rune.renderOrder = 1; root.add(rune);
-  const runeLight = new THREE.PointLight(0x3fd8ff, 6, 9, 1.6); runeLight.position.set(0, 0.8, 0); root.add(runeLight);
+  const runeLight = new THREE.PointLight(0x3fd8ff, 6, 9, 1.6); runeLight.position.set(0, 3.2, 0); root.add(runeLight);
 
   // ---- torch point lights (fixed count so shaders never recompile) ----
   const torchLights = [];
@@ -711,7 +711,7 @@ export function buildArena(scene) {
       }
       const cap = new THREE.Mesh(new THREE.CylinderGeometry(ob.r * 0.92, ob.r * 0.72, 0.34, 8), obsDarkMat);
       cap.position.y = ob.h - 0.17; cap.castShadow = cap.receiveShadow = true; g.add(cap);
-      const capTrim = new THREE.Mesh(new THREE.CylinderGeometry(ob.r * 0.96, ob.r * 0.96, 0.08, 8), obsGoldMat);
+      const capTrim = new THREE.Mesh(new THREE.CylinderGeometry(ob.r * 0.96, ob.r * 0.96, 0.08, 8, 1, true), obsGoldMat); // open: gold rim, not a solid gold lid
       capTrim.position.y = ob.h - 0.02; g.add(capTrim);
       // Floating spinning halo + crystal above cover pillar
       const halo = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.045, 6, 20), obsGoldMat);
@@ -746,6 +746,7 @@ export function buildArena(scene) {
       }
       obsFloaters.push({ halo: null, gem: mainSpire, baseY: ob.h * 0.58, ph: idx * 2.1, subtle: true });
     }
+    mergeSiblings(g, new Set(obsFloaters.flatMap(f => [f.halo, f.gem])));
     obsGroup.add(g);
   }
 

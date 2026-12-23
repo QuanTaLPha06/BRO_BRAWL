@@ -229,12 +229,12 @@ const CINEMATIC_SHADER = {
       vec3 w = texture2D(tDiffuse, vUv - vec2(texel.x, 0.0)).rgb;
       vec3 avg = (n + s + e + w) * 0.25;
       vec3 sharp = col + (col - avg) * uSharpness;
-      col = max(mix(col, sharp, smoothstep(0.02, 0.0, vLen)), vec3(0.0));
+      col = max(mix(col, sharp, 1.0 - smoothstep(0.0, 0.02, vLen)), vec3(0.0));
 
       // ---- 3. Subtle chromatic aberration strictly near outer screen edges ----
       float edgeDist = dot(toCenter, toCenter);
-      if (edgeDist > 0.06) {
-        vec2 caOff = toCenter * edgeDist * 0.0032;
+      if (edgeDist > 0.06 && uRadialBlur > 0.02) {
+        vec2 caOff = toCenter * edgeDist * 0.007 * min(uRadialBlur, 1.0);
         col.r = mix(col.r, texture2D(tDiffuse, clamp(vUv + caOff, 0.001, 0.999)).r, 0.45);
         col.b = mix(col.b, texture2D(tDiffuse, clamp(vUv - caOff, 0.001, 0.999)).b, 0.45);
       }
@@ -244,16 +244,15 @@ const CINEMATIC_SHADER = {
         float occ = 0.0;
         float radius = clamp(2.8 / max(linD, 1.5), 0.7, 3.2);
         vec2 aoStep = texel * radius;
+        // Compare each opposite pair in 1/depth, which is linear across any flat surface,
+        // so floors seen at grazing angles are not darkened; only real creases are.
         float bias = 0.035 + linD * 0.003;
-        const vec2 dirs[8] = vec2[8](
-          vec2(1.0, 0.0), vec2(-1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, -1.0),
-          vec2(0.707, 0.707), vec2(-0.707, 0.707), vec2(0.707, -0.707), vec2(-0.707, -0.707)
-        );
-        for (int i = 0; i < 8; i++) {
-          float sd = linearizeDepth(texture2D(tDepth, clamp(vUv + dirs[i] * aoStep, 0.001, 0.999)).x);
-          float diff = linD - sd;
-          float rangeCheck = smoothstep(0.0, 1.0, 1.8 / max(abs(diff), 0.05));
-          occ += step(bias, diff) * rangeCheck;
+        const vec2 dirs[4] = vec2[4](vec2(1.0, 0.0), vec2(0.0, 1.0), vec2(0.707, 0.707), vec2(-0.707, 0.707));
+        for (int i = 0; i < 4; i++) {
+          float a = linearizeDepth(texture2D(tDepth, clamp(vUv + dirs[i] * aoStep, 0.001, 0.999)).x);
+          float b = linearizeDepth(texture2D(tDepth, clamp(vUv - dirs[i] * aoStep, 0.001, 0.999)).x);
+          float diff = linD - 2.0 / (1.0 / a + 1.0 / b);
+          occ += 2.0 * smoothstep(bias, bias * 3.0, diff) * (1.0 - smoothstep(1.2, 2.4, diff));
         }
         float ao = 1.0 - (occ * 0.125) * uAoStrength;
         col *= clamp(ao, 0.62, 1.0);
@@ -281,7 +280,7 @@ const CINEMATIC_SHADER = {
       col = mix(col, col * col * (3.0 - 2.0 * col), 0.16);
 
       // ---- 8. Subtle lens vignette (draws focus onto the center duel) ----
-      float vig = smoothstep(0.95, 0.28, length(toCenter) * 1.18);
+      float vig = 1.0 - smoothstep(0.28, 0.95, length(toCenter) * 1.18);
       col *= mix(0.76, 1.0, vig);
 
       // ---- 9. Anti-banding micro film grain ----
@@ -346,6 +345,7 @@ export function createPostPipeline(renderer, scene, camera) {
   const invViewProj = new THREE.Matrix4();
   let frameIdx = 0;
   let historyValid = false;
+  let motionBase = cinematicPass.uniforms.uMotionStrength.value;
 
   taaPass.uniforms.tDepth.value = depthTex;
   cinematicPass.uniforms.tDepth.value = depthTex;
@@ -363,7 +363,7 @@ export function createPostPipeline(renderer, scene, camera) {
     historyValid = false;
   }
 
-  function render({ t, radialBlur = 0, surge = 0, lowGrav = 0, bloomStrength = 0.28, exposure = 1.02 }) {
+  function render({ t, dt = 1 / 60, radialBlur = 0, surge = 0, lowGrav = 0, bloomStrength = 0.28, exposure = 1.02 }) {
     const buf = renderer.getDrawingBufferSize(new THREE.Vector2());
     const rw = Math.max(1, Math.floor(buf.x));
     const rh = Math.max(1, Math.floor(buf.y));
@@ -390,6 +390,8 @@ export function createPostPipeline(renderer, scene, camera) {
     cinematicPass.uniforms.uLowGrav.value = lowGrav;
     cinematicPass.uniforms.uExposure.value = exposure;
     bloomPass.strength = bloomStrength;
+    // Constant shutter time: without this, blur length grows as frame rate drops and smears the screen.
+    cinematicPass.uniforms.uMotionStrength.value = motionBase * Math.min(1, 1 / 60 / Math.max(dt, 1e-3));
 
     // Halton sub-pixel camera projection jitter for TAA (strictly restored after scene pass)
     const [jx, jy] = HALTON_8[frameIdx % HALTON_8.length];
@@ -427,6 +429,14 @@ export function createPostPipeline(renderer, scene, camera) {
       renderer.setRenderTarget(savedRT);
       cinematicPass.fsQuad.material = cinematicPass.material;
       cinematicPass.fsQuad.render(renderer);
+
+      // 6. Name tags and damage numbers (layer 1) go on top, untouched by TAA and motion blur
+      const autoClear = renderer.autoClear, shadows = renderer.shadowMap.autoUpdate, layers = camera.layers.mask;
+      renderer.autoClear = false; renderer.shadowMap.autoUpdate = false;
+      camera.layers.set(1);
+      renderer.render(scene, camera);
+      camera.layers.mask = layers;
+      renderer.autoClear = autoClear; renderer.shadowMap.autoUpdate = shadows;
     } finally {
       camera.projectionMatrix.elements[8] = origX;
       camera.projectionMatrix.elements[9] = origY;
@@ -436,6 +446,12 @@ export function createPostPipeline(renderer, scene, camera) {
     prevViewProj.copy(viewProj);
     historyValid = true;
     frameIdx++;
+  }
+
+  function setTier({ motion, ao }) {
+    motionBase = motion;
+    cinematicPass.uniforms.uAoStrength.value = ao;
+    historyValid = false;
   }
 
   function resetHistory() {
@@ -452,5 +468,5 @@ export function createPostPipeline(renderer, scene, camera) {
     copyMat.dispose();
   }
 
-  return { bloomPass, taaPass, cinematicPass, setSize, render, resetHistory, dispose };
+  return { bloomPass, taaPass, cinematicPass, setSize, render, setTier, resetHistory, dispose };
 }

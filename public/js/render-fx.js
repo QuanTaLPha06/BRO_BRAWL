@@ -123,7 +123,7 @@ export function createFx(scene) {
     const c = document.createElement('canvas'); c.width = 256; c.height = 128;
     const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true, toneMapped: false }));
-    s.visible = false; s.renderOrder = 20; scene.add(s); nums.push({ s, c, tex, t: 0, active: false, vx: 0 });
+    s.visible = false; s.renderOrder = 20; s.layers.set(1); scene.add(s); nums.push({ s, c, tex, t: 0, active: false, vx: 0 });
   }
   let numCur = 0;
   function damageNumber(x, y, z, dmg, color, combo = 0) {

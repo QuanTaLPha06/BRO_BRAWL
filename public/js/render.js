@@ -20,7 +20,14 @@ let camAxisX = 1, camAxisZ = 0; // smoothed opponent direction to avoid spinning
 
 let renderer, scene, camera, postPipeline, reflectionProbe, sun, hemi, rimLight, arena, fx, envRT;
 let clock;
-let quality = 'high', qualityLocked = false;
+// pr = max device pixel ratio, post = post-processing chain on/off
+const TIERS = {
+  low: { pr: 1, shadow: 1024, post: false, motion: 0, ao: 0 },
+  medium: { pr: 1, shadow: 1024, post: true, motion: 0, ao: 0 },
+  high: { pr: 1.75, shadow: 2048, post: true, motion: 0.42, ao: 0.34 },
+  ultra: { pr: 2, shadow: 4096, post: true, motion: 0.42, ao: 0.4 },
+};
+let quality = 'high', autoQuality = true, resScale = 1, adaptT = 0;
 const fighters = new Map();
 let youId = null;
 let lowGrav = false, chaosType = null;
@@ -32,7 +39,7 @@ let shake = 0, fovPunch = 0, radialBlur = 0, timeScale = 1, slowmoT = 0, hitstop
 const camLook = new THREE.Vector3(0, 1.2, 0);
 let visualTime = 0;
 // fps
-const frameTimes = new Float32Array(90); let ftIdx = 0, ftCount = 0, lowFpsTime = 0, matchFrames = 0;
+const frameTimes = new Float32Array(90); let ftIdx = 0, ftCount = 0, matchTime = 0;
 // shared assets
 let blobTex = null;
 const _v = new THREE.Vector3();
@@ -40,7 +47,7 @@ const _v = new THREE.Vector3();
 // ======================================================================
 export function initRenderer(canvas) {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', stencil: false });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, TIERS.high.pr));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -132,14 +139,17 @@ const _v2 = new THREE.Vector2();
 
 // ======================================================================
 export function setQuality(q) {
-  qualityLocked = true;
-  applyQuality(q === 'low' ? 'low' : 'high');
+  autoQuality = !TIERS[q]; // 'auto' or anything unknown
+  resScale = 1; adaptT = 0; matchTime = 0;
+  applyQuality(TIERS[q] ? q : 'high');
 }
 function applyQuality(q) {
   quality = q;
   if (!renderer) return;
-  renderer.setPixelRatio(q === 'high' ? Math.min(window.devicePixelRatio, 1.75) : 1);
-  const ms = q === 'high' ? 2048 : 1024;
+  const T = TIERS[q];
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, T.pr) * resScale);
+  if (postPipeline) postPipeline.setTier(T);
+  const ms = T.shadow;
   if (sun.shadow.mapSize.x !== ms) { sun.shadow.mapSize.set(ms, ms); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
   onResize();
 }
@@ -147,6 +157,22 @@ export function getFps() {
   if (!ftCount) return 0;
   let s = 0; for (let i = 0; i < ftCount; i++) s += frameTimes[i];
   return Math.round(ftCount / Math.max(1e-6, s));
+}
+
+// Auto mode: shed resolution first, then a tier; restore resolution when there is headroom.
+function adaptQuality(dt) {
+  if (!autoQuality || !fighters.size || document.hidden) return;
+  if ((matchTime += dt) < 4) return; // let shaders compile and the FPS average settle
+  adaptT += dt;
+  if (adaptT < 3) return;
+  adaptT = 0;
+  const fps = getFps();
+  if (fps < 50 && resScale > 0.71) resScale -= 0.15;
+  else if (fps < 38 && quality !== 'low') { quality = quality === 'high' ? 'medium' : 'low'; } // keep the reduced scale
+  else if (fps > 57 && resScale < 0.99) resScale = Math.min(1, resScale + 0.15);
+  else return;
+  console.info(`[render] auto quality: ${quality} @ ${Math.round(resScale * 100)}% (${fps} fps)`);
+  applyQuality(quality);
 }
 
 // ======================================================================
@@ -201,6 +227,7 @@ export function setFighters(list, you) {
     blob.rotation.x = -Math.PI / 2; blob.renderOrder = 1;
     const shield = new THREE.Mesh(new THREE.SphereGeometry(1.55, 28, 18), makeFresnelMat(0x6dffd0, 1));
     shield.visible = false; shield.renderOrder = 9;
+    label.layers.set(1); dcLabel.layers.set(1);
     scene.add(rig.root, label, dcLabel, ring, blob, shield);
     const x0 = i === 0 ? -6 : 6;
     const F = {
@@ -253,7 +280,7 @@ export function setChaos(type) {
   if (reflectionProbe) {
     try {
       const hidden = [];
-      for (const F of fighters.values()) hidden.push(F.rig.root, F.label, F.dcLabel);
+      for (const F of fighters.values()) hidden.push(F.rig.root, F.label, F.dcLabel, F.ring, F.blob, F.shield);
       const tex = reflectionProbe.capture(hidden);
       if (tex) scene.environment = tex;
     } catch { /* keep current environment */ }
@@ -465,11 +492,7 @@ export function renderFrame() {
   visualTime += dt;
   const t = visualTime;
 
-  // auto quality fallback (only if the client never chose explicitly)
-  if (fighters.size && !qualityLocked && quality === 'high') {
-    matchFrames++;
-    if (matchFrames > 120 && getFps() < 38) { lowFpsTime += realDt; if (lowFpsTime > 3) { console.info('[render] low FPS, switching to low quality'); applyQuality('low'); } } else lowFpsTime = 0;
-  }
+  adaptQuality(realDt);
 
   const pts = [];
   const kPos = 1 - Math.exp(-15 * realDt), kRot = 1 - Math.exp(-14 * realDt);
@@ -505,7 +528,7 @@ export function renderFrame() {
     if (F.flags.rg) { sh.uRim.value.setRGB(2.2, 0.35, 0.1); sh.uRimStr.value = 1.1 + Math.sin(t * 18) * 0.35; }
     else if (F.flags.sl) { sh.uRim.value.setRGB(0.4, 0.9, 2.0); sh.uRimStr.value = 1.0; }
     else if (chaosType === 'surge') { sh.uRim.value.setRGB(1.6, 0.3, 0.25); sh.uRimStr.value = 0.8; }
-    else { sh.uRim.value.set(F.heroId === 'rex' ? 0xffb08a : F.heroId === 'nova' ? 0xd9b0ff : 0x4a90ff); sh.uRimStr.value = F.heroId === 'zen' ? 0.3 : 0.5; }
+    else { sh.uRim.value.set(F.heroId === 'rex' ? 0xffb08a : F.heroId === 'nova' ? 0xd9b0ff : 0x4a90ff); sh.uRimStr.value = F.heroId === 'zen' ? 0.55 : 0.5; }
     setGhost(R, !!F.flags.dc);
     R.root.visible = !(F.flags.iv && Math.floor(now / 50) % 2 === 0);
     // rage embers
@@ -539,9 +562,11 @@ export function renderFrame() {
   chaosLowAmt += ((chaosType === 'lowgrav' ? 1 : 0) - chaosLowAmt) * Math.min(1, realDt * 2.5);
   radialBlur = Math.max(0, radialBlur - realDt * 3.8);
 
-  if (quality === 'high' && postPipeline) {
+  if (TIERS[quality].post && postPipeline) {
+    camera.layers.disable(1); // overlay text is drawn after post
     postPipeline.render({
       t,
+      dt: realDt,
       radialBlur,
       surge: chaosSurgeAmt,
       lowGrav: chaosLowAmt,
@@ -549,6 +574,7 @@ export function renderFrame() {
       exposure: 1.02 + chaosSurgeAmt * 0.06,
     });
   } else {
+    camera.layers.enable(1);
     renderer.render(scene, camera);
   }
 }
@@ -644,5 +670,5 @@ const _look = new THREE.Vector3();
 // Debug/perf introspection (not part of the gameplay contract).
 export function debugInfo() {
   const perFighter = [...fighters.values()].map(F => { let n = 0; F.rig.root.traverse(o => { if (o.isMesh) n++; }); return n; });
-  return { perFighter, ids: [...fighters.keys()], you: youId, quality, fps: getFps(), calls: renderer?.info.render.calls, triangles: renderer?.info.render.triangles, geometries: renderer?.info.memory.geometries, textures: renderer?.info.memory.textures };
+  return { perFighter, ids: [...fighters.keys()], you: youId, quality, fps: getFps(), calls: renderer?.info.render.calls, triangles: renderer?.info.render.triangles, resScale, geometries: renderer?.info.memory.geometries, textures: renderer?.info.memory.textures };
 }
