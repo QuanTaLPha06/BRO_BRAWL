@@ -2,6 +2,7 @@
 // Static geometry is merged per material (StaticBatch) and decor is instanced to keep draw calls ~25.
 import * as THREE from 'three';
 import { canvasTex, rng, StaticBatch, tint, jitter, SHADER_TAIL } from './render-util.js';
+import { heightToNormalTex, makePBRBrickMaps, makePBRBrushedMetalMaps } from './render-pbr.js';
 
 const R = 13;            // gameplay radius (do not change)
 const FLOOR_R = 13.9;    // visual top tier
@@ -83,31 +84,59 @@ function floorTextures() {
     g.fillStyle = v; g.fillRect(0, 0, S, S);
   });
   const bump = new THREE.CanvasTexture(bumpC); bump.anisotropy = 4;
+  // Build real tangent-space normal map + PBR roughness map (glossy rune center + damp seams vs matte stone)
+  const normal = heightToNormalTex(bumpC, 2.2, 1, 1);
+  const rC = document.createElement('canvas'); rC.width = rC.height = 512; const rc = rC.getContext('2d');
+  const bData = b.getImageData(0, 0, 512, 512).data;
+  const rImg = rc.createImageData(512, 512);
+  for (let y = 0; y < 512; y++) {
+    for (let x = 0; x < 512; x++) {
+      const idx = (y * 512 + x) * 4;
+      const dist = Math.hypot(x - 256, y - 256) / 256;
+      const hVal = bData[idx] / 255;
+      // Central rune marble plaza is semi-glossy (0.22-0.36); outer worn stone is matte (0.72-0.94); cracks/seams catch subtle sheen
+      let rough = dist < 0.33 ? 0.24 + (1 - hVal) * 0.22 : (hVal < 0.25 ? 0.38 : 0.68 + (1 - hVal) * 0.26);
+      // Damp sunset specular puddles scattered near inner ring
+      const puddle = Math.sin(x * 0.042 + 1.1) * Math.cos(y * 0.039 - 0.7) + Math.sin((x + y) * 0.025) * 0.5;
+      if (puddle > 0.92 && dist > 0.3 && dist < 0.85) rough = Math.min(rough, 0.16);
+      const rv = Math.round(Math.max(0.12, Math.min(0.96, rough)) * 255);
+      rImg.data[idx] = rImg.data[idx + 1] = rImg.data[idx + 2] = rv;
+      rImg.data[idx + 3] = 255;
+    }
+  }
+  rc.putImageData(rImg, 0, 0);
+  const roughness = new THREE.CanvasTexture(rC);
+  roughness.colorSpace = THREE.NoColorSpace;
+  roughness.anisotropy = 4;
   color.generateMipmaps = true;
-  return { color, bump };
+  return { color, bump, normal, roughness };
 }
 
 function brickTexture() {
   const rand = rng(11);
-  const t = canvasTex(512, 256, (g, w, h) => {
-    g.fillStyle = '#2a2034'; g.fillRect(0, 0, w, h);
-    const rows = 6, rh = h / rows;
-    for (let r = 0; r < rows; r++) {
-      const bw = 64 + rand() * 30; let x = -(r % 2) * bw / 2;
-      while (x < w) {
-        const ww = bw * (0.7 + rand() * 0.6);
-        const l = 30 + rand() * 12;
-        g.fillStyle = `hsl(${258 + rand() * 18},${12 + rand() * 10}%,${l}%)`;
-        g.fillRect(x + 2, r * rh + 2, ww - 4, rh - 4);
-        g.fillStyle = 'rgba(255,230,255,.08)'; g.fillRect(x + 2, r * rh + 2, ww - 4, 3);
-        g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(x + 2, r * rh + rh - 6, ww - 4, 4);
-        x += ww;
-      }
+  const c = document.createElement('canvas'); c.width = 512; c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#2a2034'; g.fillRect(0, 0, 512, 256);
+  const rows = 6, rh = 256 / rows;
+  for (let r = 0; r < rows; r++) {
+    const bw = 64 + rand() * 30; let x = -(r % 2) * bw / 2;
+    while (x < 512) {
+      const ww = bw * (0.7 + rand() * 0.6);
+      const l = 30 + rand() * 12;
+      g.fillStyle = `hsl(${258 + rand() * 18},${12 + rand() * 10}%,${l}%)`;
+      g.fillRect(x + 2, r * rh + 2, ww - 4, rh - 4);
+      g.fillStyle = 'rgba(255,230,255,.08)'; g.fillRect(x + 2, r * rh + 2, ww - 4, 3);
+      g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(x + 2, r * rh + rh - 6, ww - 4, 4);
+      x += ww;
     }
-    for (let i = 0; i < 2500; i++) { g.fillStyle = rand() < 0.5 ? 'rgba(10,5,20,.2)' : 'rgba(120,170,90,.12)'; g.fillRect(rand() * w, rand() * h, 2, 2); }
-  });
+  }
+  for (let i = 0; i < 2500; i++) { g.fillStyle = rand() < 0.5 ? 'rgba(10,5,20,.2)' : 'rgba(120,170,90,.12)'; g.fillRect(rand() * 512, rand() * 256, 2, 2); }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  return t;
+  const pbr = makePBRBrickMaps(c);
+  return { color: t, normal: pbr.normalMap, roughness: pbr.roughnessMap };
 }
 
 function bannerTexture(base, accent) {
@@ -335,18 +364,31 @@ export function buildArena(scene) {
     sb.build(root, { cast: false, receive: false });
   }
 
-  // ---- materials ----
-  const { color: floorMap, bump: floorBump } = floorTextures();
-  const brick = brickTexture();
-  const floorMat = new THREE.MeshStandardMaterial({ map: floorMap, bumpMap: floorBump, bumpScale: 2.2, roughness: 0.86, metalness: 0.0, envMapIntensity: 0.6 });
-  const wallMat = new THREE.MeshStandardMaterial({ map: brick, roughness: 0.9, bumpMap: brick, bumpScale: 1.2 });
-  const trimMat = new THREE.MeshStandardMaterial({ color: 0x4b3b62, roughness: 0.78, flatShading: true });
-  const capMat = new THREE.MeshStandardMaterial({ color: 0x3a2d4e, roughness: 0.7, flatShading: true });
-  const goldMat = new THREE.MeshStandardMaterial({ color: 0xe0a849, metalness: 0.85, roughness: 0.32, emissive: 0xff9a2a, emissiveIntensity: 0.35 });
+  // ---- physically based materials (normal + roughness + clearcoat + real HDRI/CubeCamera reflections) ----
+  const { color: floorMap, bump: floorBump, normal: floorNormal, roughness: floorRough } = floorTextures();
+  const { color: brick, normal: brickNormal, roughness: brickRough } = brickTexture();
+  const goldPbr = makePBRBrushedMetalMaps(2, 2);
+  const floorMat = new THREE.MeshPhysicalMaterial({
+    map: floorMap, normalMap: floorNormal, normalScale: new THREE.Vector2(1.15, 1.15),
+    roughnessMap: floorRough, roughness: 1.0, metalness: 0.06,
+    clearcoat: 0.22, clearcoatRoughness: 0.38, envMapIntensity: 0.98,
+  });
+  const wallMat = new THREE.MeshStandardMaterial({
+    map: brick, normalMap: brickNormal, normalScale: new THREE.Vector2(1.25, 1.25),
+    roughnessMap: brickRough, roughness: 1.0, metalness: 0.02, envMapIntensity: 0.85,
+  });
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0x4b3b62, roughness: 0.68, metalness: 0.08, flatShading: true, envMapIntensity: 0.9 });
+  const capMat = new THREE.MeshStandardMaterial({ color: 0x3a2d4e, roughness: 0.58, metalness: 0.14, flatShading: true, envMapIntensity: 1.0 });
+  const goldMat = new THREE.MeshPhysicalMaterial({
+    color: 0xe8b24c, metalness: 0.92, roughness: 1.0,
+    normalMap: goldPbr.normalMap, normalScale: new THREE.Vector2(0.35, 0.35),
+    roughnessMap: goldPbr.roughnessMap, clearcoat: 0.4, clearcoatRoughness: 0.18,
+    emissive: 0xff9a2a, emissiveIntensity: 0.22, envMapIntensity: 1.65,
+  });
   const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: true });
-  const rockMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true });
-  const woodMat = new THREE.MeshStandardMaterial({ color: 0x3b2618, roughness: 0.85 });
-  disposables.push(floorMap, floorBump, brick);
+  const rockMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, flatShading: true, envMapIntensity: 0.6 });
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x3b2618, roughness: 0.85, envMapIntensity: 0.6 });
+  disposables.push(floorMap, floorBump, floorNormal, floorRough, brick, brickNormal, brickRough, goldPbr.normalMap, goldPbr.roughnessMap);
 
   const stone = new StaticBatch();
   // ---- top tier floor ----
@@ -601,11 +643,24 @@ export function buildArena(scene) {
   obsGroup.name = 'arenaObstacles';
   root.add(obsGroup);
   const obsFloaters = [];
-  const obsStoneMat = new THREE.MeshStandardMaterial({ map: brick, bumpMap: brick, bumpScale: 1.4, color: 0x6a5b88, roughness: 0.82 });
-  const obsDarkMat = new THREE.MeshStandardMaterial({ color: 0x261c38, roughness: 0.52, metalness: 0.45 });
-  const obsGoldMat = new THREE.MeshStandardMaterial({ color: 0xf2ba49, roughness: 0.3, metalness: 0.82, emissive: 0xff9a2a, emissiveIntensity: 0.25 });
-  const obsRuneCyan = new THREE.MeshStandardMaterial({ color: 0x4ae4ff, emissive: 0x24c6f5, emissiveIntensity: 1.5, roughness: 0.25 });
-  const obsRunePurple = new THREE.MeshStandardMaterial({ color: 0xc26eff, emissive: 0x9b4dff, emissiveIntensity: 1.4, roughness: 0.25 });
+  const obsStoneMat = new THREE.MeshStandardMaterial({
+    map: brick, normalMap: brickNormal, normalScale: new THREE.Vector2(1.15, 1.15),
+    roughnessMap: brickRough, roughness: 1.0, color: 0x766796, metalness: 0.04, envMapIntensity: 0.95,
+  });
+  const obsDarkMat = new THREE.MeshPhysicalMaterial({
+    color: 0x241a36, roughness: 1.0, metalness: 0.68,
+    normalMap: goldPbr.normalMap, normalScale: new THREE.Vector2(0.4, 0.4),
+    roughnessMap: goldPbr.roughnessMap, clearcoat: 0.5, clearcoatRoughness: 0.22, envMapIntensity: 1.35,
+  });
+  const obsGoldMat = goldMat;
+  const obsRuneCyan = new THREE.MeshPhysicalMaterial({
+    color: 0x4ae4ff, emissive: 0x22c8f8, emissiveIntensity: 1.65,
+    roughness: 0.14, metalness: 0.15, clearcoat: 1.0, clearcoatRoughness: 0.08, iridescence: 0.5, envMapIntensity: 1.4,
+  });
+  const obsRunePurple = new THREE.MeshPhysicalMaterial({
+    color: 0xc26eff, emissive: 0x9b4dff, emissiveIntensity: 1.55,
+    roughness: 0.14, metalness: 0.15, clearcoat: 1.0, clearcoatRoughness: 0.08, iridescence: 0.5, envMapIntensity: 1.4,
+  });
   const obsPadMat = new THREE.MeshStandardMaterial({
     map: canvasTex(256, 256, (g, w, h) => {
       g.fillStyle = '#2d2342'; g.fillRect(0, 0, w, h);

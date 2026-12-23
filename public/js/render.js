@@ -2,16 +2,13 @@
 // Public API (see .swarm/CONTRACT.md): initRenderer, renderFrame, setFighters, applyState, onFx, onHit,
 // setLowGravity, clearFighters, setWeapon, setChaos, setLocalInput, setQuality, getFps.
 import * as THREE from 'three';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { buildArena, DEFAULT_OBSTACLES } from './render-arena.js';
 import { buildHero, animateHero, setGhost, HERO_FX_COLOR, HERO_ABIL } from './render-heroes.js';
 import { buildWeapon } from './render-weapons.js';
 import { createFx, makeFresnelMat } from './render-fx.js';
 import { canvasTex, disposeObject } from './render-util.js';
+import { buildHDRIEnvironment, createArenaReflectionProbe } from './render-pbr.js';
+import { createPostPipeline } from './render-post.js';
 
 const ARENA_R = 13;
 const BASE_FOV = 48;
@@ -21,16 +18,17 @@ const SLOT_COLORS = ['#ff5a3a', '#3ab8ff'];
 const camBasis = { fx: 0, fz: -1, rx: 1, rz: 0 };
 let camAxisX = 1, camAxisZ = 0; // smoothed opponent direction to avoid spinning when fighters overlap
 
-let renderer, scene, camera, composer, bloomPass, renderPass, sun, hemi, rimLight, arena, fx, envRT;
+let renderer, scene, camera, postPipeline, reflectionProbe, sun, hemi, rimLight, arena, fx, envRT;
 let clock;
 let quality = 'high', qualityLocked = false;
 const fighters = new Map();
 let youId = null;
 let lowGrav = false, chaosType = null;
+let chaosSurgeAmt = 0, chaosLowAmt = 0;
 let matchStatus = null;
 const localInput = { mx: 0, mz: 0, speed: 0, at: 0, movedAt: 0 };
 // camera / feel
-let shake = 0, fovPunch = 0, timeScale = 1, slowmoT = 0, hitstopT = 0, koFocus = null;
+let shake = 0, fovPunch = 0, radialBlur = 0, timeScale = 1, slowmoT = 0, hitstopT = 0, koFocus = null;
 const camLook = new THREE.Vector3(0, 1.2, 0);
 let visualTime = 0;
 // fps
@@ -52,43 +50,66 @@ export function initRenderer(canvas) {
   renderer.info.autoReset = false;
 
   scene = new THREE.Scene();
-  scene.fog = new THREE.Fog(0x9a74c2, 55, 300);
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
-  scene.environment = envRT.texture;
-  scene.environmentIntensity = 0.3;
-  pmrem.dispose();
+  // Atmospheric depth fog harmonised seamlessly with Skyforge's sunset horizon + uber-post haze
+  scene.fog = new THREE.FogExp2(0x8e5ea8, 0.0068);
 
   camera = new THREE.PerspectiveCamera(BASE_FOV, window.innerWidth / window.innerHeight, 0.1, 1200);
   camera.position.set(0, 14, 24);
   camera.lookAt(0, 1, 0);
   clock = new THREE.Clock();
 
-  hemi = new THREE.HemisphereLight(0xc0a8ff, 0x3a2452, 0.85);
+  hemi = new THREE.HemisphereLight(0xc8b2ff, 0x2e1f4c, 0.78);
   scene.add(hemi);
-  sun = new THREE.DirectionalLight(0xffe0c4, 2.6);
+  sun = new THREE.DirectionalLight(0xffe0be, 2.75);
   sun.position.set(11, 24, 15);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
-  Object.assign(sun.shadow.camera, { left: -21, right: 21, top: 21, bottom: -21, near: 2, far: 70 });
-  sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03; sun.shadow.radius = 3;
+  Object.assign(sun.shadow.camera, { left: -18, right: 18, top: 18, bottom: -18, near: 4, far: 62 });
+  sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.024; sun.shadow.radius = 3.5;
   scene.add(sun); scene.add(sun.target);
-  rimLight = new THREE.DirectionalLight(0xff7ad8, 1.4);
+  rimLight = new THREE.DirectionalLight(0xff7ad8, 1.35);
   rimLight.position.set(-10, 7, -18);
   scene.add(rimLight);
 
   arena = buildArena(scene);
   fx = createFx(scene);
-  blobTex = canvasTex(64, 64, (g) => { const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(0,0,0,.55)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); });
+  blobTex = canvasTex(64, 64, (g) => {
+    const gr = g.createRadialGradient(32, 32, 4, 32, 32, 32);
+    gr.addColorStop(0, 'rgba(8,4,18,.68)');
+    gr.addColorStop(0.55, 'rgba(8,4,18,.32)');
+    gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  });
   blobTex.userData.shared = true;
 
-  // post-processing (used on 'high')
-  const size = renderer.getDrawingBufferSize(new THREE.Vector2());
-  const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 4 });
-  composer = new EffectComposer(renderer, rt);
-  renderPass = new RenderPass(scene, camera);
-  bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.45, 0.45, 0.92);
-  composer.addPass(renderPass); composer.addPass(bloomPass); composer.addPass(new OutputPass());
+  // 1. Procedural HDRI environment (IBL matching Skyforge sunset sky, sun disc & rune bounce)
+  try {
+    envRT = buildHDRIEnvironment(renderer, arena.sunDir);
+    scene.environment = envRT.texture;
+    scene.environmentIntensity = 0.72;
+  } catch (e) {
+    console.warn('[render] HDRI IBL fallback:', e);
+  }
+
+  // 2. Dynamic CubeCamera reflection probe capturing actual towers, banners, sky & torches
+  try {
+    reflectionProbe = createArenaReflectionProbe(renderer, scene, 2.0);
+    const probeTex = reflectionProbe.capture();
+    if (probeTex) {
+      scene.environment = probeTex;
+      scene.environmentIntensity = 0.78;
+    }
+  } catch (e) {
+    console.warn('[render] reflection probe fallback to HDRI:', e);
+  }
+
+  // 3. AAA post-processing pipeline (HDR HalfFloat + DepthTexture + TAA + Bloom + Velocity Motion Blur + Contact AO + Haze + ACES + CAS + Grain)
+  try {
+    postPipeline = createPostPipeline(renderer, scene, camera);
+  } catch (e) {
+    console.warn('[render] post-processing unavailable, falling back to direct render:', e);
+    postPipeline = null;
+  }
 
   window.addEventListener('resize', onResize);
   onResize();
@@ -99,8 +120,7 @@ function onResize() {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
-  composer.setPixelRatio(renderer.getPixelRatio());
-  composer.setSize(window.innerWidth, window.innerHeight);
+  if (postPipeline) postPipeline.setSize(window.innerWidth, window.innerHeight, renderer.getPixelRatio());
   updatePointScale();
 }
 function updatePointScale() {
@@ -166,6 +186,7 @@ export function setFighters(list, you) {
   fighters.clear();
   youId = you ?? null;
   if (fx) fx.clear();
+  if (postPipeline) postPipeline.resetHistory();
   (list || []).forEach((p, i) => {
     const rig = buildHero(p.hero);
     const slotCol = SLOT_COLORS[i] || '#ffffff';
@@ -229,6 +250,14 @@ export function setLowGravity(on) {
 export function setChaos(type) {
   chaosType = type || null; lowGrav = chaosType === 'lowgrav';
   if (arena) arena.setChaos(chaosType);
+  if (reflectionProbe) {
+    try {
+      const hidden = [];
+      for (const F of fighters.values()) hidden.push(F.rig.root, F.label, F.dcLabel);
+      const tex = reflectionProbe.capture(hidden);
+      if (tex) scene.environment = tex;
+    } catch { /* keep current environment */ }
+  }
   if (chaosType && fx) {
     const col = chaosType === 'surge' ? 0xff4030 : chaosType === 'roulette' ? 0xffd040 : 0xa070ff;
     fx.ring(0, 0.06, 0, 13.4, col, 0.9, 0, 0.18); fx.ring(0, 0.07, 0, 5, col, 0.6, 0.15, 0.5);
@@ -352,7 +381,7 @@ export function onFx(e) {
         for (let i = 0; i < 16; i++) { const a = Math.random() * 6.28, s = 3 + Math.random() * 5; fx.chunk(0, x + Math.cos(a) * 0.6, 0.3, z + Math.sin(a) * 0.6, Math.cos(a) * s, 5 + Math.random() * 6, Math.sin(a) * s, 0.7 + Math.random() * 1.2, 1.4); }
         fx.ringBurst(x, 0.2, z, 0xd9a070, 26, 8, 0.6, 0.6);
         fx.burst(x, 0.4, z, 0xff8a2a, 30, 9, 0.32, 0.6, 1);
-        shake = Math.max(shake, 0.6); fovPunch = Math.max(fovPunch, 1);
+        shake = Math.max(shake, 0.6); fovPunch = Math.max(fovPunch, 1); radialBlur = Math.max(radialBlur, 0.72);
       } else if (hero === 'nova') {
         fx.ring(x, 0.07, z, R * 1.1, col, 0.5, 0.4);
         for (let i = 0; i < 40; i++) { const a = (i / 40) * 6.28, r = 0.6 + Math.random() * R * 0.8; fx.spawn(x + Math.cos(a) * r, 0.3 + Math.random() * 2, z + Math.sin(a) * r, -Math.sin(a) * 9, 1 + Math.random() * 2, Math.cos(a) * 9, i % 3 ? col : 0xffffff, 0.3, 0.5, 0.2, 2); }
@@ -366,11 +395,13 @@ export function onFx(e) {
       break;
     }
     case 'dash': {
+      radialBlur = Math.max(radialBlur, 0.55);
       fx.ring(x, 0.06, z, 1.8, col, 0.3);
       fx.emit(0.34, () => { if (!F) return; const c = F.cur; for (let i = 0; i < 4; i++) fx.spawn(c.x + (Math.random() - 0.5) * 0.5, c.y + 0.4 + Math.random() * 2.2, c.z + (Math.random() - 0.5) * 0.5, -Math.cos(c.f) * 3, 0.3, -Math.sin(c.f) * 3, i % 2 ? col : 0xffd080, 0.38, 0.3, 0, 2); fx.spawn(c.x, 0.15, c.z, (Math.random() - 0.5) * 2, 1, (Math.random() - 0.5) * 2, 0xb89070, 0.5, 0.45, 0.3, 2); });
       break;
     }
     case 'blink': {
+      radialBlur = Math.max(radialBlur, 0.65);
       fx.burst(x, 1.4, z, col, 18, 4, 0.35, 0.4, 0); fx.ring(x, 0.06, z, 1.6, col, 0.3);
       fx.emit(0.2, () => { if (!F) return; const c = F.cur; for (let i = 0; i < 5; i++) fx.spawn(c.x + (Math.random() - 0.5) * 0.4, c.y + 0.3 + Math.random() * 2.4, c.z + (Math.random() - 0.5) * 0.4, 0, 0, 0, i % 2 ? col : 0x29c6ff, 0.45, 0.35, 0, 0); });
       break;
@@ -413,6 +444,7 @@ export function onHit(h) {
   fx.damageNumber(h.x, y + 1.6, h.z, h.dmg, heavy ? '#ff4a3a' : '#ffe14a', h.combo || 0);
   shake = Math.max(shake, Math.min(0.55, 0.12 + h.dmg / 45));
   fovPunch = Math.max(fovPunch, Math.min(1, h.dmg / 22));
+  radialBlur = Math.max(radialBlur, heavy ? 0.85 : 0.25);
   if (heavy) hitstopT = 0.07;
   if (V && h.hp <= 0 && !V.ko) startKO(V, true);
 }
@@ -503,14 +535,29 @@ export function renderFrame() {
   arena.update(t, dt);
 
   updateCamera(realDt, t, pts);
-  if (quality === 'high') {
-    bloomPass.strength = 0.45 + (chaosType === 'surge' ? 0.2 : 0) + Math.min(0.4, fovPunch * 0.15);
-    composer.render(realDt);
-  } else renderer.render(scene, camera);
+  chaosSurgeAmt += ((chaosType === 'surge' ? 1 : 0) - chaosSurgeAmt) * Math.min(1, realDt * 2.5);
+  chaosLowAmt += ((chaosType === 'lowgrav' ? 1 : 0) - chaosLowAmt) * Math.min(1, realDt * 2.5);
+  radialBlur = Math.max(0, radialBlur - realDt * 3.8);
+
+  if (quality === 'high' && postPipeline) {
+    postPipeline.render({
+      t,
+      radialBlur,
+      surge: chaosSurgeAmt,
+      lowGrav: chaosLowAmt,
+      bloomStrength: 0.28 + chaosSurgeAmt * 0.16 + Math.min(0.22, fovPunch * 0.12),
+      exposure: 1.02 + chaosSurgeAmt * 0.06,
+    });
+  } else {
+    renderer.render(scene, camera);
+  }
 }
 
 let debugCam = null;
-export function debugCamera(pos, look) { debugCam = pos ? { pos: new THREE.Vector3(...pos), look: new THREE.Vector3(...look) } : null; }
+export function debugCamera(pos, look) {
+  debugCam = pos ? { pos: new THREE.Vector3(...pos), look: new THREE.Vector3(...look) } : null;
+  if (postPipeline) postPipeline.resetHistory();
+}
 function updateCamera(dt, t, pts) {
   if (debugCam) {
     camera.position.copy(debugCam.pos);

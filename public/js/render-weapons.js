@@ -1,6 +1,18 @@
 // Readable, archetype-specific held weapons, tinted by weapon.color with emissive accents.
 // Built along the hand's -y axis (down when the arm hangs, forward when the arm is extended).
 import * as THREE from 'three';
+import { makePBRBrushedMetalMaps, makePBRLeatherMaps } from './render-pbr.js';
+
+let _weaponMetalPbr = null, _weaponLeatherPbr = null;
+function getWeaponPbr() {
+  if (!_weaponMetalPbr) {
+    _weaponMetalPbr = makePBRBrushedMetalMaps(2, 2);
+    _weaponMetalPbr.normalMap.userData.shared = _weaponMetalPbr.roughnessMap.userData.shared = true;
+    _weaponLeatherPbr = makePBRLeatherMaps(2, 2);
+    _weaponLeatherPbr.normalMap.userData.shared = _weaponLeatherPbr.roughnessMap.userData.shared = true;
+  }
+  return { metal: _weaponMetalPbr, leather: _weaponLeatherPbr };
+}
 
 function part(parent, geo, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx) {
   const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); m.scale.set(sx, sy, sz); m.castShadow = true; parent.add(m); return m;
@@ -17,11 +29,29 @@ function bladeGeo(len, width) {
 export function buildWeapon(w) {
   const color = new THREE.Color(w?.color || '#ffb020');
   const hot = color.clone().lerp(new THREE.Color(1, 1, 1), 0.35);
-  const metal = new THREE.MeshStandardMaterial({ color: color.clone().lerp(new THREE.Color(0.75, 0.75, 0.8), 0.35), metalness: 0.85, roughness: 0.28 });
-  const paint = new THREE.MeshStandardMaterial({ color, metalness: 0.3, roughness: 0.45 });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x1c1c26, metalness: 0.6, roughness: 0.4 });
-  const grip = new THREE.MeshStandardMaterial({ color: 0x2a1a12, roughness: 0.9 });
-  const glow = new THREE.MeshStandardMaterial({ color: hot, emissive: color, emissiveIntensity: 2.4, roughness: 0.3 });
+  const pbr = getWeaponPbr();
+  const metal = new THREE.MeshPhysicalMaterial({
+    color: color.clone().lerp(new THREE.Color(0.86, 0.87, 0.92), 0.42),
+    metalness: 0.88, roughness: 1.0,
+    normalMap: pbr.metal.normalMap, normalScale: new THREE.Vector2(0.5, 0.5),
+    roughnessMap: pbr.metal.roughnessMap, clearcoat: 0.4, clearcoatRoughness: 0.16,
+    envMapIntensity: 1.85,
+  });
+  const paint = new THREE.MeshPhysicalMaterial({
+    color, metalness: 0.35, roughness: 0.34,
+    clearcoat: 0.85, clearcoatRoughness: 0.14, envMapIntensity: 1.4,
+  });
+  const dark = new THREE.MeshStandardMaterial({
+    color: 0x383b4e, metalness: 0.65, roughness: 1.0,
+    normalMap: pbr.metal.normalMap, normalScale: new THREE.Vector2(0.45, 0.45),
+    roughnessMap: pbr.metal.roughnessMap, envMapIntensity: 1.6,
+  });
+  const grip = new THREE.MeshStandardMaterial({
+    color: 0x2a1a12, roughness: 1.0,
+    normalMap: pbr.leather.normalMap, normalScale: new THREE.Vector2(0.8, 0.8),
+    roughnessMap: pbr.leather.roughnessMap, envMapIntensity: 0.85,
+  });
+  const glow = new THREE.MeshStandardMaterial({ color: hot, emissive: color, emissiveIntensity: 2.35, roughness: 0.22 });
   const glowAdd = new THREE.MeshBasicMaterial({ color: color.clone().multiplyScalar(1.6), transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false });
   const g = new THREE.Group(); g.name = 'weapon';
   const spinners = []; const pulses = []; const floaters = [];

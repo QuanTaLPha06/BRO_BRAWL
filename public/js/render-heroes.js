@@ -4,6 +4,7 @@
 // and character RIGHT (+z, arms[1]/legs[1]) is on viewer LEFT.
 import * as THREE from 'three';
 import { charMat, canvasTex, makeShared } from './render-util.js';
+import { makePBRFabricMaps, makePBRLeatherMaps, makePBRBrushedMetalMaps } from './render-pbr.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export const HERO_FX_COLOR = { rex: 0xff6a2a, nova: 0xc77dff, zen: 0x5ff3ff };
@@ -518,6 +519,22 @@ function addSneaker(foot, mats, heroId) {
 
 // ---------------- main builder ----------------
 
+// Module-level shared PBR maps (zero redundant texture creation across hero builds/rematches)
+let _heroPbr = null;
+function getHeroPbr() {
+  if (!_heroPbr) {
+    const fabricPbr = makePBRFabricMaps(3, 3);
+    const leatherPbr = makePBRLeatherMaps(2, 2);
+    const metalPbr = makePBRBrushedMetalMaps(2, 2);
+    for (const set of [fabricPbr, leatherPbr, metalPbr]) {
+      set.normalMap.userData.shared = true;
+      set.roughnessMap.userData.shared = true;
+    }
+    _heroPbr = { fabricPbr, leatherPbr, metalPbr };
+  }
+  return _heroPbr;
+}
+
 export function buildHero(heroId) {
   const L = LOOK[heroId] || LOOK.rex;
   const shared = makeShared(L.rim);
@@ -544,30 +561,27 @@ export function buildHero(heroId) {
   };
   const glowM = (color, k = 2.0) => M(color, { emissive: color, emissiveIntensity: k, rimStr: 0.2 });
 
-  const fabricBump = fabricBumpTex();
-  fabricBump.wrapS = fabricBump.wrapT = THREE.RepeatWrapping;
-  fabricBump.repeat.set(3, 3);
-  const leatherBump = leatherBumpTex();
-  leatherBump.wrapS = leatherBump.wrapT = THREE.RepeatWrapping;
-  leatherBump.repeat.set(2, 2);
+  const { fabricPbr, leatherPbr, metalPbr } = getHeroPbr();
 
   const skin = M(L.skin, { roughness: 0.50 });
-  const top = M(L.top, { roughness: 0.72 });
-  top.bumpMap = fabricBump; top.bumpScale = 0.018;
-  const top2 = M(L.top2, { roughness: 0.70 });
-  top2.bumpMap = fabricBump; top2.bumpScale = 0.016;
-  const pants = M(L.pants, { roughness: 0.80 });
-  pants.bumpMap = fabricBump; pants.bumpScale = 0.022;
-  const shoe = M(L.shoe, { roughness: 0.36 });
-  shoe.bumpMap = leatherBump; shoe.bumpScale = 0.012;
-  const sole = M(L.sole, { roughness: 0.48 });
-  const hair = M(L.hair, { roughness: 0.42, metalness: 0.06 });
-  const glove = M(L.glove, { roughness: 0.38, metalness: 0.12 });
-  glove.bumpMap = leatherBump; glove.bumpScale = 0.014;
-  const dark = M(0x16161e, { roughness: 0.42 });
-  const white = M(0xf4f4f8, { roughness: 0.36 });
-  const gold = M(L.gold || 0xe6b44a, { metalness: 0.88, roughness: 0.24 });
-  const silver = M(0xcbd0dc, { metalness: 0.85, roughness: 0.24 });
+  const top = M(L.top, { roughness: 1.0 });
+  top.normalMap = fabricPbr.normalMap; top.normalScale.set(0.65, 0.65); top.roughnessMap = fabricPbr.roughnessMap; top.envMapIntensity = 0.75;
+  const top2 = M(L.top2, { roughness: 1.0 });
+  top2.normalMap = fabricPbr.normalMap; top2.normalScale.set(0.55, 0.55); top2.roughnessMap = fabricPbr.roughnessMap; top2.envMapIntensity = 0.75;
+  const pants = M(L.pants, { roughness: 1.0 });
+  pants.normalMap = fabricPbr.normalMap; pants.normalScale.set(0.8, 0.8); pants.roughnessMap = fabricPbr.roughnessMap; pants.envMapIntensity = 0.7;
+  const shoe = M(L.shoe, { roughness: 1.0 });
+  shoe.normalMap = leatherPbr.normalMap; shoe.normalScale.set(0.55, 0.55); shoe.roughnessMap = leatherPbr.roughnessMap; shoe.envMapIntensity = 1.25;
+  const sole = M(L.sole, { roughness: 0.44, envMapIntensity: 0.9 });
+  const hair = M(L.hair, { roughness: 0.36, metalness: 0.10, envMapIntensity: 1.15 });
+  const glove = M(L.glove, { roughness: 1.0, metalness: 0.15 });
+  glove.normalMap = leatherPbr.normalMap; glove.normalScale.set(0.65, 0.65); glove.roughnessMap = leatherPbr.roughnessMap; glove.envMapIntensity = 1.2;
+  const dark = M(0x16161e, { roughness: 0.40, metalness: 0.25, envMapIntensity: 1.05 });
+  const white = M(0xf4f4f8, { roughness: 0.36, envMapIntensity: 1.0 });
+  const gold = M(L.gold || 0xe6b44a, { metalness: 0.92, roughness: 1.0 });
+  gold.normalMap = metalPbr.normalMap; gold.normalScale.set(0.4, 0.4); gold.roughnessMap = metalPbr.roughnessMap; gold.envMapIntensity = 1.6;
+  const silver = M(0xcbd0dc, { metalness: 0.9, roughness: 1.0 });
+  silver.normalMap = metalPbr.normalMap; silver.normalScale.set(0.4, 0.4); silver.roughnessMap = metalPbr.roughnessMap; silver.envMapIntensity = 1.6;
   const glowCyan = glowM(0x1dbaf0, 0.95);
   const violetTrim = M(0x9b4dff, { roughness: 0.45, emissive: 0x3b1280, emissiveIntensity: 0.35 });
   const shoeMats = { shoe, sole, white, dark, glowCyan };

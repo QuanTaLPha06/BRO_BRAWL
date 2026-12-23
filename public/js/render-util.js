@@ -101,7 +101,9 @@ export function disposeObject(root) {
     if (o.material) {
       for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
         if (m.userData?.shared) continue;
-        if (m.map && !m.map.userData?.shared) m.map.dispose();
+        for (const k of ['map', 'normalMap', 'roughnessMap', 'emissiveMap', 'bumpMap']) {
+          if (m[k] && !m[k].userData?.shared) m[k].dispose();
+        }
         m.dispose();
       }
     }
