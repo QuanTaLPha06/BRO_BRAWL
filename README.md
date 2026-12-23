@@ -25,12 +25,6 @@ Open two browser windows (or one normal + one incognito) to play yourself.
 ## Controls
 WASD / arrows move · Space jump · J / left-click basic · Q, E, R skills
 
-## Environment
-| Variable | Required | Notes |
-|---|---|---|
-| `GEMINI_API_KEY` | No | Turns on AI vision in Reality Forge. Server-side only. |
-| `GEMINI_MODEL` | Recommended | Set to `gemini-3.1-flash-lite` (tested: ~2 s per photo). `gemini-2.5-flash` is retired for new keys. |
-| `PORT` | No | Defaults to 3000 |
 
 ## Deploy (free)
 Vercel serverless functions can't hold WebSocket connections, so deploy to a host that runs a long-lived Node server. **Render** free tier: New → Blueprint → select this repo (it uses `render.yaml`), then add `GEMINI_API_KEY` if you want AI forge. The free tier sleeps when idle, so the first load can take about 30 s. Railway or Fly.io also work.
