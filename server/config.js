@@ -12,7 +12,7 @@ const HEROES = {
   },
   nova: {
     id: 'nova', name: 'Nova', title: 'The Agile', blurb: 'Fast moves, dodges easily.',
-    color: '#9b4dff', accent: '#29c6ff', hp: 95, speed: 7.4,
+    color: '#29c6ff', accent: '#122038', hp: 95, speed: 7.4,
     basic: { name: 'Jab Combo', type: 'melee', dmg: 8, range: 1.8, arc: 1.4, cd: 0.32, knock: 1.5 },
     q: { name: 'Quick Dash', type: 'blink', dist: 5.5, cd: 3, invuln: 0.35 },
     e: { name: 'Flurry', type: 'flurry', dmg: 7, hits: 4, interval: 0.12, range: 2.3, arc: 1.6, cd: 6, knock: 1.5 },
@@ -20,7 +20,7 @@ const HEROES = {
   },
   zen: {
     id: 'zen', name: 'Zen', title: 'The Mystic', blurb: 'Ranged spirit magic, shield & heal.',
-    color: '#19d3e6', accent: '#0f2338', hp: 105, speed: 6.1,
+    color: '#9b4dff', accent: '#f2edf8', hp: 105, speed: 6.1,
     basic: { name: 'Spirit Bolt', type: 'projectile', dmg: 9, speed: 18, radius: 0.45, life: 0.8, cd: 0.65, knock: 2 },
     q: { name: 'Orb of Ruin', type: 'projectile', dmg: 20, speed: 12, radius: 0.85, life: 1.3, cd: 5, knock: 7 },
     e: { name: 'Frost Nova', type: 'aoe', dmg: 12, radius: 3.6, cd: 8, knock: 4, slow: 2.0, delay: 0 },

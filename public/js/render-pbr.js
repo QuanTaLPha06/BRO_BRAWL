@@ -123,7 +123,7 @@ export function buildHDRIEnvironment(renderer, sunDir = new THREE.Vector3(-0.45,
 export function heightToNormalTex(heightCanvas, strength = 2.0, repeatX = 1, repeatY = 1) {
   const w = heightCanvas.width;
   const h = heightCanvas.height;
-  const srcCtx = heightCanvas.getContext('2d');
+  const srcCtx = heightCanvas.getContext('2d', { willReadFrequently: true });
   const src = srcCtx.getImageData(0, 0, w, h).data;
 
   const outCanvas = document.createElement('canvas');
@@ -181,7 +181,7 @@ function makeCanvas(w, h, draw) {
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
-  draw(c.getContext('2d'), w, h);
+  draw(c.getContext('2d', { willReadFrequently: true }), w, h);
   return c;
 }
 
@@ -296,7 +296,7 @@ export function makePBRBrushedMetalMaps(repeatX = 2, repeatY = 2) {
 export function makePBRBrickMaps(brickCanvas) {
   const normalMap = heightToNormalTex(brickCanvas, 2.4, 1, 1);
   const w = brickCanvas.width, h = brickCanvas.height;
-  const src = brickCanvas.getContext('2d').getImageData(0, 0, w, h).data;
+  const src = brickCanvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h).data;
   const rC = makeCanvas(w, h, (g) => {
     const out = g.createImageData(w, h);
     for (let i = 0; i < src.length; i += 4) {

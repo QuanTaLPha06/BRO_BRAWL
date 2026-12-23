@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { buildArena, DEFAULT_OBSTACLES } from './render-arena.js';
 import { buildHero, animateHero, setGhost, HERO_FX_COLOR, HERO_ABIL } from './render-heroes.js';
+import { preloadHeroGlb, instantiateHeroGlb, animateHeroGlb } from './render-glb.js';
 import { buildWeapon } from './render-weapons.js';
 import { createFx, makeFresnelMat } from './render-fx.js';
 import { canvasTex, disposeObject } from './render-util.js';
@@ -239,6 +240,26 @@ export function setFighters(list, you) {
     rig.root.position.set(x0, 0, 0);
     fighters.set(p.id, F);
     if (p.weapon) setWeapon(p.id, p.weapon, true);
+
+    // Async swap to high-detail sculpted Tripo3D PBR GLB (zero-flash fallback while streaming)
+    preloadHeroGlb(p.hero).then((gltf) => {
+      if (!gltf || fighters.get(p.id) !== F) return;
+      const prevRig = F.rig;
+      const prevWeapon = F.weapon ? F.weapon.group : null;
+      const prevMount = F.weapon ? F.weapon.mount : 'right';
+      const newRig = instantiateHeroGlb(p.hero, gltf);
+      newRig.root.position.copy(prevRig.root.position);
+      newRig.root.rotation.copy(prevRig.root.rotation);
+      scene.add(newRig.root);
+      if (prevWeapon) {
+        const arm = prevMount === 'left' ? newRig.arms[0] : newRig.arms[1];
+        arm.hand.add(prevWeapon);
+      }
+      F.rig = newRig;
+      F.headY = 2.3 * newRig.scale;
+      scene.remove(prevRig.root);
+      disposeObject(prevRig.root);
+    });
   });
 }
 
@@ -519,7 +540,11 @@ export function renderFrame() {
     F.attackT += dt; F.hitT = Math.max(0, F.hitT - dt);
     if (F.ko) F.koT += dt;
     const hitW = F.flags.hs ? Math.max(0.75, F.hitT / 0.32) : Math.min(1, F.hitT / 0.2);
-    animateHero(R, { dt, t, speed, fwd, air: c.y > 0.08, vy: F.vy, attackKey: F.attackKey, attackT: F.attackT, hitW: F.ko ? 0 : hitW, ko: F.ko, koT: F.koT, maxSpeed: F.maxSpeed });
+    if (R.isGlb) {
+      animateHeroGlb(R, { dt, t, speed, fwd, air: c.y > 0.08, vy: F.vy, attackKey: F.attackKey, attackT: F.attackT, hitW: F.ko ? 0 : hitW, ko: F.ko, koT: F.koT, maxSpeed: F.maxSpeed });
+    } else {
+      animateHero(R, { dt, t, speed, fwd, air: c.y > 0.08, vy: F.vy, attackKey: F.attackKey, attackT: F.attackT, hitW: F.ko ? 0 : hitW, ko: F.ko, koT: F.koT, maxSpeed: F.maxSpeed });
+    }
     if (F.weapon) F.weapon.update(t, dt);
     // shader-driven status looks
     F.flash = Math.max(0, F.flash - realDt * 7);
@@ -528,7 +553,7 @@ export function renderFrame() {
     if (F.flags.rg) { sh.uRim.value.setRGB(2.2, 0.35, 0.1); sh.uRimStr.value = 1.1 + Math.sin(t * 18) * 0.35; }
     else if (F.flags.sl) { sh.uRim.value.setRGB(0.4, 0.9, 2.0); sh.uRimStr.value = 1.0; }
     else if (chaosType === 'surge') { sh.uRim.value.setRGB(1.6, 0.3, 0.25); sh.uRimStr.value = 0.8; }
-    else { sh.uRim.value.set(F.heroId === 'rex' ? 0xffb08a : F.heroId === 'nova' ? 0xd9b0ff : 0x4a90ff); sh.uRimStr.value = F.heroId === 'zen' ? 0.55 : 0.5; }
+    else { sh.uRim.value.set(F.heroId === 'rex' ? 0xff8a65 : F.heroId === 'nova' ? 0x45d2ff : 0xb870ff); sh.uRimStr.value = F.heroId === 'zen' ? 0.55 : 0.5; }
     setGhost(R, !!F.flags.dc);
     R.root.visible = !(F.flags.iv && Math.floor(now / 50) % 2 === 0);
     // rage embers

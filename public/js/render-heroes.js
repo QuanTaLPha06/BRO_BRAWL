@@ -7,7 +7,7 @@ import { charMat, canvasTex, makeShared } from './render-util.js';
 import { makePBRFabricMaps, makePBRLeatherMaps, makePBRBrushedMetalMaps } from './render-pbr.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-export const HERO_FX_COLOR = { rex: 0xff6a2a, nova: 0xc77dff, zen: 0x5ff3ff };
+export const HERO_FX_COLOR = { rex: 0xff6a2a, nova: 0x35d0ff, zen: 0xa855f7 };
 export const HERO_ABIL = {
   rex: { basic: 'melee', q: 'aoe', e: 'dash', r: 'rage' },
   nova: { basic: 'melee', q: 'blink', e: 'flurry', r: 'aoe' },
@@ -21,14 +21,14 @@ const LOOK = {
     glove: 0x1e1d22, accent: 0xcc2926, gold: 0xe6b44a, rim: 0xffb08a, sh: 0.39,
   },
   nova: {
-    scale: 1.24, skin: 0xf2c5aa, top: 0x251736, top2: 0x9b4dff,
-    pants: 0x2e233a, pocket: 0x7b3fe4, shoe: 0x7c3be0, sole: 0xeeedf5,
-    hair: 0x8942db, hair2: 0x28c8e8, glove: 0x241a30, accent: 0x9b4dff, rim: 0xd9b0ff, sh: 0.285,
+    scale: 1.24, skin: 0xf2c5aa, top: 0x1c263b, top2: 0x29c6ff,
+    pants: 0x1d2536, pocket: 0x2299d6, shoe: 0x2299d6, sole: 0xeeedf5,
+    hair: 0x1e202c, hair2: 0x29c6ff, glove: 0x1b2230, accent: 0x29c6ff, rim: 0x45d2ff, sh: 0.285,
   },
   zen: {
-    scale: 1.30, skin: 0x54ccf7, top: 0x1e2638, top2: 0x111722,
-    pants: 0x1a2232, shoe: 0x171b24, sole: 0x22b8f5, hair: 0x171b26,
-    glove: 0x1a202e, accent: 0x22b8f5, rim: 0x5aa8ff, sh: 0.34,
+    scale: 1.32, skin: 0xe6b694, top: 0xebe6f2, top2: 0x6c2fc4,
+    pants: 0x231b2c, shoe: 0x6c2fc4, sole: 0xf2eef8, hair: 0x171822,
+    glove: 0xd9a43c, accent: 0x9b4dff, gold: 0xe6b44a, rim: 0xb870ff, sh: 0.34,
   },
 };
 
@@ -298,49 +298,40 @@ function faceTex(heroId) {
       g.strokeStyle = '#9c4558'; g.lineWidth = 3.2; g.lineCap = 'round';
       g.beginPath(); g.moveTo(cx - 12, h * 0.67); g.quadraticCurveTo(cx, h * 0.73, cx + 13, h * 0.66); g.stroke();
     } else {
-      // Cyber Rider: cool glowing light-blue face mask/skin with crisp confident eyes
-      const bg = g.createRadialGradient(cx, h * 0.52, 16, cx, h * 0.52, 118);
-      bg.addColorStop(0, '#80e4ff');
-      bg.addColorStop(0.58, '#46c6f5');
-      bg.addColorStop(1, '#1b6d9e');
-      g.fillStyle = bg;
+      // Mystic Zen: warm natural skin + sharp dark brows + glowing mystic violet eyes
+      g.fillStyle = '#e6b694';
       g.fillRect(0, 0, w, h);
-      g.fillStyle = '#151b26';
-      g.fillRect(0, 0, w * 0.30, h);
-      g.fillRect(w * 0.70, 0, w * 0.30, h);
-      // Subtle cyber cheekbone seam lines
-      g.strokeStyle = 'rgba(14, 52, 92, 0.42)'; g.lineWidth = 2.4;
+      const jaw = g.createLinearGradient(0, h * 0.60, 0, h);
+      jaw.addColorStop(0, 'rgba(130, 70, 56, 0)');
+      jaw.addColorStop(1, 'rgba(110, 54, 42, 0.22)');
+      g.fillStyle = jaw; g.fillRect(0, h * 0.60, w, h * 0.40);
+      // Subtle glowing mystic mark under eye (matches zen.png portrait!)
+      g.strokeStyle = '#a855f7'; g.lineWidth = 3;
+      g.beginPath(); g.moveTo(cx + 38, h * 0.58); g.lineTo(cx + 42, h * 0.66); g.stroke();
       for (const s of [-1, 1]) {
-        g.beginPath();
-        g.moveTo(cx + s * 15, h * 0.63);
-        g.lineTo(cx + s * 44, h * 0.68);
-        g.lineTo(cx + s * 58, h * 0.56);
-        g.stroke();
-      }
-      // Sharp determined eyes + black eyebrows
-      for (const s of [-1, 1]) {
-        const ex = cx + s * 29, ey = h * 0.53;
-        g.fillStyle = '#101c2e';
-        g.beginPath(); g.ellipse(ex, ey, 15.5, 9, s * -0.07, 0, Math.PI * 2); g.fill();
-        g.fillStyle = '#ccf8ff';
-        g.beginPath(); g.ellipse(ex - s * 1, ey, 10, 6, s * -0.07, 0, Math.PI * 2); g.fill();
-        g.fillStyle = '#041c2c';
-        g.beginPath(); g.arc(ex - s * 1, ey, 3.8, 0, Math.PI * 2); g.fill();
+        const ex = cx + s * 28, ey = h * 0.53;
         g.fillStyle = '#ffffff';
-        g.beginPath(); g.arc(ex - 4, ey - 2.2, 2.0, 0, Math.PI * 2); g.fill();
-        // Thick angled dark brow
-        g.fillStyle = '#10141c';
+        g.beginPath(); g.ellipse(ex, ey, 14, 8.5, s * -0.07, 0, Math.PI * 2); g.fill();
+        g.fillStyle = '#7c3be0';
+        g.beginPath(); g.arc(ex - s * 1, ey, 6.2, 0, Math.PI * 2); g.fill();
+        g.fillStyle = '#1b0d33';
+        g.beginPath(); g.arc(ex - s * 1, ey, 3.2, 0, Math.PI * 2); g.fill();
+        g.fillStyle = '#ffffff';
+        g.beginPath(); g.arc(ex - 3.5, ey - 2, 2.0, 0, Math.PI * 2); g.fill();
+        g.strokeStyle = '#181420'; g.lineWidth = 4.2;
+        g.beginPath(); g.moveTo(ex - s * 15, ey + 1); g.quadraticCurveTo(ex, ey - 11, ex + s * 15, ey - 4); g.stroke();
+        g.fillStyle = '#1b1a24';
         g.beginPath();
-        g.moveTo(ex - s * 16, ey - 9);
-        g.lineTo(ex + s * 19, ey - 17);
-        g.lineTo(ex + s * 18, ey - 10);
-        g.lineTo(ex - s * 15, ey - 4);
+        g.moveTo(ex - s * 16, ey - 10);
+        g.lineTo(ex + s * 18, ey - 17);
+        g.lineTo(ex + s * 17, ey - 10);
+        g.lineTo(ex - s * 15, ey - 5);
         g.closePath(); g.fill();
       }
-      g.fillStyle = 'rgba(12, 60, 96, 0.35)';
-      g.beginPath(); g.moveTo(cx - 2, h * 0.59); g.lineTo(cx + 5, h * 0.65); g.lineTo(cx - 4, h * 0.65); g.closePath(); g.fill();
-      g.strokeStyle = 'rgba(12, 50, 82, 0.78)'; g.lineWidth = 3.2; g.lineCap = 'round';
-      g.beginPath(); g.moveTo(cx - 14, h * 0.73); g.lineTo(cx + 14, h * 0.725); g.stroke();
+      g.fillStyle = 'rgba(135, 76, 60, 0.38)';
+      g.beginPath(); g.moveTo(cx - 2, h * 0.59); g.lineTo(cx + 5, h * 0.64); g.lineTo(cx - 4, h * 0.65); g.closePath(); g.fill();
+      g.strokeStyle = '#6c3a32'; g.lineWidth = 3; g.lineCap = 'round';
+      g.beginPath(); g.moveTo(cx - 12, h * 0.72); g.lineTo(cx + 12, h * 0.715); g.stroke();
     }
   });
 }
@@ -506,14 +497,13 @@ function addSneaker(foot, mats, heroId) {
     part(foot, new THREE.CylinderGeometry(0.088, 0.096, 0.12, 12), shoe, -0.025, 0.08, 0); // purple collar
     part(foot, new THREE.BoxGeometry(0.075, 0.085, 0.095), white, 0.04, 0.075, 0, 0, 0, -0.2); // white tongue/laces
   } else {
-    // Cyber Rider: sleek black & glowing cyan sneaker
-    part(foot, makeShapeMesh([[-0.11, -0.055], [0.22, -0.055], [0.27, -0.015], [0.25, 0.02], [-0.11, 0.02]], 0.2, 0.014), glowCyan, 0.01, -0.065, 0);
+    // Mystic Zen: purple, white & gold martial sneakers
+    part(foot, makeShapeMesh([[-0.11, -0.055], [0.22, -0.055], [0.27, -0.015], [0.25, 0.02], [-0.11, 0.02]], 0.2, 0.014), white, 0.01, -0.065, 0);
     part(foot, new THREE.BoxGeometry(0.31, 0.1, 0.185), dark, 0.025, 0.01, 0);
-    part(foot, new THREE.SphereGeometry(0.095, 12, 8), dark, 0.16, 0.0, 0, 0, 0, 0, 1.16, 0.72, 0.95);
-    part(foot, new THREE.BoxGeometry(0.14, 0.032, 0.195), glowCyan, 0.02, 0.02, 0); // cyan sole/side trim
-    part(foot, new THREE.CylinderGeometry(0.092, 0.1, 0.12, 12), dark, -0.025, 0.08, 0); // ankle collar
-    part(foot, new THREE.TorusGeometry(0.096, 0.018, 6, 14), glowCyan, -0.025, 0.135, 0, Math.PI / 2); // collar glow ring
-    part(foot, new THREE.BoxGeometry(0.07, 0.085, 0.095), glowCyan, 0.045, 0.07, 0, 0, 0, -0.22); // cyan tongue
+    part(foot, new THREE.SphereGeometry(0.095, 12, 8), shoe, 0.16, 0.0, 0, 0, 0, 0, 1.16, 0.72, 0.95);
+    part(foot, new THREE.BoxGeometry(0.14, 0.04, 0.195), shoe, 0.02, 0.02, 0);
+    part(foot, new THREE.CylinderGeometry(0.092, 0.1, 0.12, 12), shoe, -0.025, 0.08, 0);
+    part(foot, new THREE.BoxGeometry(0.07, 0.085, 0.095), white, 0.045, 0.07, 0, 0, 0, -0.22);
   }
 }
 
@@ -626,15 +616,10 @@ export function buildHero(heroId) {
       part(knee, lathe([[0.132, 0.04], [0.152, -0.18], [0.135, -0.31], [0.095, -0.38]], 14), pants);
       part(knee, new THREE.TorusGeometry(0.098, 0.028, 6, 14), violetTrim, 0, -0.355, 0, Math.PI / 2);
     } else {
-      // Cyber Rider: sleek tapered trousers; glowing cyan circuit on RIGHT leg (s === 1, viewer's left!)
-      const thighMat = s === 1 ? zenLegCircuitMat : pants;
-      part(hip, lathe([[0.11, 0.04], [0.142, -0.1], [0.138, -0.28], [0.112, -0.43]], 14), thighMat, 0, 0, 0, 0, -Math.PI * 0.5, 0);
-      part(knee, lathe([[0.115, 0.04], [0.122, -0.18], [0.105, -0.32], [0.088, -0.39]], 14), pants);
-      if (s === 1) {
-        // Extra crisp raised glowing chevron line down right shin/knee
-        part(knee, new THREE.BoxGeometry(0.025, 0.24, 0.025), glowCyan, 0.115, -0.14, 0.03, 0, 0, 0.08);
-      }
-      part(knee, new THREE.TorusGeometry(0.092, 0.018, 6, 14), dark, 0, -0.36, 0, Math.PI / 2);
+      // Mystic Zen: baggy dark martial trousers with purple/gold shin wraps
+      part(hip, lathe([[0.12, 0.04], [0.16, -0.1], [0.162, -0.28], [0.125, -0.43]], 14), pants);
+      part(knee, lathe([[0.128, 0.04], [0.145, -0.18], [0.122, -0.32], [0.092, -0.39]], 14), pants);
+      part(knee, new THREE.TorusGeometry(0.096, 0.022, 6, 14), violetTrim, 0, -0.36, 0, Math.PI / 2);
     }
 
     addSneaker(foot, shoeMats, heroId);
@@ -656,11 +641,11 @@ export function buildHero(heroId) {
     part(pelvis, new THREE.CylinderGeometry(0.208, 0.208, 0.068, 18), dark, 0, 0.105, 0, 0, 0, 0, 0.82, 1, 1.18);
     part(pelvis, new THREE.BoxGeometry(0.038, 0.07, 0.085), silver, 0.178, 0.105, 0);
   } else {
+    // Mystic Zen: wide purple waist sash + ornate gold medallion buckle
     part(pelvis, new THREE.SphereGeometry(0.21, 16, 12), pants, 0, 0, 0, 0, 0, 0, 0.84, 0.68, 1.18);
-    part(pelvis, new THREE.CylinderGeometry(0.218, 0.218, 0.075, 18), dark, 0, 0.105, 0, 0, 0, 0, 0.84, 1, 1.18);
-    // Glowing cyan square digital buckle
-    part(pelvis, new THREE.BoxGeometry(0.048, 0.082, 0.1), dark, 0.188, 0.105, 0);
-    part(pelvis, new THREE.BoxGeometry(0.054, 0.054, 0.068), glowCyan, 0.192, 0.105, 0);
+    part(pelvis, new THREE.CylinderGeometry(0.225, 0.225, 0.11, 18), top2, 0, 0.105, 0, 0, 0, 0, 0.85, 1, 1.22);
+    part(pelvis, new THREE.CylinderGeometry(0.23, 0.23, 0.035, 18), gold, 0, 0.105, 0, 0, 0, 0, 0.85, 1, 1.22);
+    part(pelvis, new THREE.CylinderGeometry(0.072, 0.072, 0.042, 16), gold, 0.20, 0.105, 0, 0, 0, Math.PI / 2);
   }
 
   // ---------- TORSO ----------
@@ -700,42 +685,43 @@ export function buildHero(heroId) {
     part(spine, new THREE.TorusGeometry(0.086, 0.02, 6, 16), dark, 0.01, 0.68, 0, Math.PI / 2);
     part(spine, new THREE.BoxGeometry(0.022, 0.022, 0.032), violetTrim, 0.098, 0.68, 0);
   } else {
-    // Cyber Rider: black bodysuit with glowing cyan chest armor + open trench coat
-    const suitMat = texM(0xffffff, zenBodysuitTex(), { roughness: 0.52, emissive: 0x22b8f5, emissiveMap: zenBodysuitEmissive(), emissiveIntensity: 0.9 });
-    part(spine, lathe([[0.185, 0.02], [0.21, 0.22], [0.255, 0.47], [0.225, 0.64], [0.11, 0.69]], 18), suitMat, 0, 0, 0, 0, -Math.PI / 2, 0, 1.12, 1, 0.80);
-    // Outer open dark slate-navy trench coat upper torso — open in FRONT (+x)!
-    const coatOuterMat = M(L.top, { roughness: 0.66, side: THREE.DoubleSide });
-    part(spine, lathe([[0.218, 0.04], [0.242, 0.26], [0.292, 0.49], [0.268, 0.66], [0.145, 0.70]], 18, Math.PI * 1.28, Math.PI * 1.44), coatOuterMat, 0, 0, 0, 0, -Math.PI / 2, 0, 1.15, 1, 0.86);
-    // Glowing cyan lapels framing the open front bodysuit
+    // Mystic Zen (matches zen.png portrait!): dark inner tunic + white/gold upturned robe + giant gold prayer beads!
+    const robeWhite = M(L.top, { roughness: 0.72, side: THREE.DoubleSide });
+    const robePurple = M(L.top2, { roughness: 0.65, side: THREE.DoubleSide });
+    const beadGold = M(0xe8b24c, { metalness: 0.9, roughness: 0.22, emissive: 0x452600, emissiveIntensity: 0.18 });
+    // Fitted dark inner tunic
+    part(spine, lathe([[0.185, 0.02], [0.21, 0.22], [0.255, 0.47], [0.225, 0.64], [0.11, 0.69]], 18), dark, 0, 0, 0, 0, -Math.PI / 2, 0, 1.12, 1, 0.80);
+    // Open white outer robe upper torso
+    part(spine, lathe([[0.218, 0.04], [0.242, 0.26], [0.295, 0.49], [0.272, 0.66], [0.145, 0.70]], 18, Math.PI * 1.24, Math.PI * 1.52), robeWhite, 0, 0, 0, 0, -Math.PI / 2, 0, 1.16, 1, 0.88);
+    // Upturned crisp white/gold collar framing neck
+    part(spine, new THREE.TorusGeometry(0.165, 0.036, 8, 18, Math.PI * 1.3), robeWhite, -0.01, 0.69, 0, Math.PI / 2, 0, Math.PI * 0.85, 1.0, 1.12, 1.5);
+    part(spine, new THREE.TorusGeometry(0.172, 0.014, 6, 18, Math.PI * 1.3), gold, -0.01, 0.725, 0, Math.PI / 2, 0, Math.PI * 0.85, 1.0, 1.12, 1);
+    // Purple lapel sashes down the front opening
     for (const s of [-1, 1]) {
-      part(spine, tube([[0.16, 0.06, s * 0.165], [0.195, 0.30, s * 0.18], [0.188, 0.54, s * 0.185], [0.115, 0.68, s * 0.14]], 0.015, 10, 6), glowCyan);
+      part(spine, tube([[0.17, 0.06, s * 0.14], [0.20, 0.30, s * 0.15], [0.195, 0.54, s * 0.15], [0.10, 0.69, s * 0.12]], 0.022, 10, 6), robePurple);
     }
-    // Glowing cyan back spine V-chevron (BACK VIEW signature!)
-    for (const s of [-1, 1]) {
-      part(spine, tube([[-0.22, 0.54, s * 0.17], [-0.252, 0.39, s * 0.09], [-0.222, 0.20, 0]], 0.014, 8, 6), glowCyan);
+    // Signature chunky GOLD prayer beads draped around neck & chest!
+    const beadN = 12;
+    for (let i = 0; i < beadN; i++) {
+      const a = (i / beadN) * Math.PI * 2;
+      const bx = 0.03 + Math.cos(a) * 0.21;
+      const bz = Math.sin(a) * 0.235;
+      const by = 0.58 - Math.max(0, Math.cos(a)) * 0.14;
+      part(spine, new THREE.SphereGeometry(0.056, 12, 10), beadGold, bx, by, bz);
     }
-    // Soft draped hood resting DOWN on upper back with cyan edge trim
-    part(spine, new THREE.TorusGeometry(0.182, 0.052, 8, 20, Math.PI * 1.25), top, -0.01, 0.65, 0, Math.PI / 2, 0, Math.PI * 0.88, 1.05, 1.18, 1);
-    part(spine, new THREE.TorusGeometry(0.186, 0.015, 6, 20, Math.PI * 1.18), glowCyan, -0.015, 0.68, 0, Math.PI / 2, 0, Math.PI * 0.91, 1.05, 1.18, 1);
-    part(spine, new THREE.SphereGeometry(0.175, 14, 10), top, -0.15, 0.55, 0, 0.22, 0, 0.38, 0.80, 0.95, 1.18);
-    // High collar neck
-    part(spine, new THREE.CylinderGeometry(0.105, 0.125, 0.18, 12), top2, 0.01, 0.69, 0);
+    // Back glowing purple emblem (BACK VIEW signature!)
+    part(spine, new THREE.TorusGeometry(0.105, 0.018, 6, 16), violetTrim, -0.245, 0.42, 0, 0, Math.PI / 2, 0);
+    part(spine, new THREE.CylinderGeometry(0.095, 0.115, 0.18, 12), skin, 0.01, 0.69, 0);
 
-    // Long split swallow-tail coat skirt (double-sided, animated via rig.coat)
+    // Flowing white/purple swallow-tail robe skirt + gold trim + glowing purple front tabard
     const coat = grp(pelvis, 0, 0.11, 0);
-    const gap = 1.08;
-    const skirtGeo = lathe([[0.23, 0.0], [0.29, -0.25], [0.39, -0.58], [0.47, -0.84]], 18, Math.PI * 0.5 + gap / 2, Math.PI * 2 - gap);
-    part(coat, skirtGeo, coatOuterMat, 0, 0, 0, 0, 0, 0, 0.94, 1, 1.04);
-    // Glowing cyan bottom hem trim aligned directly with front slit
-    part(coat, new THREE.TorusGeometry(0.455, 0.015, 5, 24, Math.PI * 2 - gap), glowCyan, 0, -0.83, 0, Math.PI / 2, 0, gap / 2, 0.94, 1.04, 1);
-    // Glowing cyan vertical front slit lapels
-    for (const s of [-1, 1]) {
-      part(coat, tube([[0.18, 0.0, s * 0.12], [0.25, -0.35, s * 0.20], [0.31, -0.82, s * 0.28]], 0.015, 8, 6), glowCyan);
-    }
-    // Back center glowing cyan chevron accent flush along coat back
-    for (const s of [-1, 1]) {
-      part(coat, tube([[-0.35, -0.52, 0], [-0.425, -0.80, s * 0.095]], 0.013, 6, 6), glowCyan);
-    }
+    const gap = 0.96;
+    const skirtGeo = lathe([[0.235, 0.0], [0.30, -0.25], [0.40, -0.58], [0.47, -0.82]], 18, Math.PI * 0.5 + gap / 2, Math.PI * 2 - gap);
+    part(coat, skirtGeo, robeWhite, 0, 0, 0, 0, 0, 0, 0.96, 1, 1.04);
+    part(coat, new THREE.TorusGeometry(0.455, 0.018, 5, 24, Math.PI * 2 - gap), gold, 0, -0.81, 0, Math.PI / 2, 0, gap / 2, 0.96, 1.04, 1);
+    // Front purple cloth tabard hanging between legs
+    part(coat, makeShapeMesh([[-0.12, 0.0], [0.12, 0.0], [0.14, -0.72], [0.0, -0.84], [-0.14, -0.72]], 0.025, 0.008), robePurple, 0.24, -0.02, 0, 0, Math.PI / 2, 0.12);
+    part(coat, new THREE.BoxGeometry(0.032, 0.16, 0.08), violetTrim, 0.305, -0.66, 0, 0, 0, 0.12);
     rig.coat = coat;
   }
 
@@ -773,25 +759,13 @@ export function buildHero(heroId) {
       part(hand, new THREE.SphereGeometry(0.075, 10, 8), glove, 0.01, -0.02, 0, 0, 0, 0, 1.0, 0.92, 0.82);
       part(hand, new THREE.BoxGeometry(0.05, 0.048, 0.058), skin, 0.035, -0.065, 0);
     } else {
-      // Cyber Rider: structured trench sleeve with thick glowing cyan rolled cuff
-      part(sh, new THREE.SphereGeometry(0.125, 12, 10), top, 0, -0.01, 0, 0, 0, 0, 1.0, 0.9, 1.0);
-      part(sh, lathe([[0.115, 0.0], [0.112, -0.18], [0.105, -0.34]], 12), top);
-      // Upper forearm sleeve ends in bold cyan cuff band
-      part(el, lathe([[0.105, 0.0], [0.108, -0.11], [0.102, -0.14]], 12), top);
-      part(el, new THREE.CylinderGeometry(0.11, 0.108, 0.058, 12), glowCyan, 0, -0.155, 0);
-      part(el, lathe([[0.082, -0.17], [0.075, -0.30]], 12), dark);
-      // Asymmetric glove matching turnaround: LEFT hand (s === -1) is armored cyan cyber gauntlet!
-      if (s === -1) {
-        const gauntletMat = M(0x1da8ec, { roughness: 0.34, metalness: 0.35, emissive: 0x0e6fb8, emissiveIntensity: 0.65 });
-        part(el, new THREE.CylinderGeometry(0.094, 0.088, 0.095, 12), gauntletMat, 0, -0.255, 0);
-        part(el, new THREE.TorusGeometry(0.095, 0.012, 6, 14), glowCyan, 0, -0.21, 0, Math.PI / 2);
-        part(hand, new THREE.SphereGeometry(0.096, 12, 8), gauntletMat, 0.01, -0.02, 0, 0, 0, 0, 1.08, 0.95, 0.92);
-        part(hand, new THREE.BoxGeometry(0.04, 0.032, 0.09), glowCyan, 0.072, -0.01, 0); // knuckle glow bar
-        part(hand, new THREE.BoxGeometry(0.068, 0.055, 0.08), dark, 0.045, -0.068, 0);
-      } else {
-        part(el, new THREE.TorusGeometry(0.078, 0.016, 6, 12), glowCyan, 0, -0.25, 0, Math.PI / 2);
-        part(hand, new THREE.SphereGeometry(0.082, 10, 8), dark, 0.01, -0.02, 0, 0, 0, 0, 1.02, 0.92, 0.86);
-      }
+      // Mystic Zen: wide white monk sleeves + gold & purple armored bracers
+      part(sh, new THREE.SphereGeometry(0.135, 12, 10), top, 0, -0.01, 0, 0, 0, 0, 1.05, 0.92, 1.05);
+      part(sh, lathe([[0.135, 0.0], [0.155, -0.18], [0.138, -0.34]], 12), top);
+      part(el, lathe([[0.115, 0.0], [0.105, -0.10], [0.09, -0.14]], 12), top2);
+      part(el, lathe([[0.096, -0.12], [0.088, -0.28]], 12), gold);
+      part(hand, new THREE.SphereGeometry(0.086, 10, 8), dark, 0.01, -0.02, 0, 0, 0, 0, 1.04, 0.92, 0.88);
+      part(hand, new THREE.BoxGeometry(0.055, 0.045, 0.072), skin, 0.04, -0.068, 0);
     }
 
     rig.arms.push({ sh, el, hand, s });
@@ -803,7 +777,7 @@ export function buildHero(heroId) {
   const faceMat = texM(0xffffff, faceTex(heroId), { roughness: heroId === 'zen' ? 0.42 : 0.54 });
   part(hc, new THREE.SphereGeometry(headRadius, 24, 18), faceMat, 0, 0, 0, 0, 0, 0, 0.98, 1.04, 0.92);
   // Subtle sculpted chin taper & nose
-  const chinMat = heroId === 'zen' ? M(0x3cbef5, { roughness: 0.44 }) : skin;
+  const chinMat = skin;
   part(hc, new THREE.SphereGeometry(headRadius * 0.52, 12, 8), chinMat, 0.075, -0.135, 0, 0, 0, 0, 0.85, 0.72, 0.82);
   part(hc, new THREE.SphereGeometry(0.036, 8, 6), chinMat, headRadius * 0.94, -0.04, 0, 0, 0, 0, 0.78, 0.75, 0.52);
   for (const s of [-1, 1]) {

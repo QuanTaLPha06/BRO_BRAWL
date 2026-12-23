@@ -243,7 +243,14 @@ details summary { cursor: pointer; color: var(--muted); font-weight: 600; }
   .results-wrap { margin-top: 3vh; padding: 20px; }
   .trophy { font-size: 56px; }
   #resultTitle { font-size: 56px; }
-  .logo { max-width: 260px; }
+  .logo { max-width: 240px; }
+  .menu-wrap { padding: 18px 28px 24px; gap: 32px; }
+  .tagline { font-size: 22px; margin: 2px 0 10px; }
+  .field { margin-bottom: 10px; }
+  .btn-col { gap: 9px; }
+  .section-title { margin: 4px 0 8px; }
+  .hero-card img { height: 215px; }
+  .hero-card .info { padding: 10px 12px 12px; }
 }
 @media (max-width: 860px) {
   .menu-wrap { padding: 18px 14px 50px; gap: 18px; }

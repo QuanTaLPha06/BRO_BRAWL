@@ -31,7 +31,7 @@ const SUN_DIR = new THREE.Vector3(-0.45, 0.10, -1).normalize();
 function floorTextures() {
   const S = 1024, cx = S / 2, px = (S / 2) / FLOOR_R; // pixels per world unit
   const rand = rng(7);
-  const bumpC = document.createElement('canvas'); bumpC.width = bumpC.height = 512; const b = bumpC.getContext('2d');
+  const bumpC = document.createElement('canvas'); bumpC.width = bumpC.height = 512; const b = bumpC.getContext('2d', { willReadFrequently: true });
   const bs = 512 / S;
   const color = canvasTex(S, S, (g) => {
     g.fillStyle = '#2c2238'; g.fillRect(0, 0, S, S);
@@ -115,7 +115,7 @@ function floorTextures() {
 function brickTexture() {
   const rand = rng(11);
   const c = document.createElement('canvas'); c.width = 512; c.height = 256;
-  const g = c.getContext('2d');
+  const g = c.getContext('2d', { willReadFrequently: true });
   g.fillStyle = '#2a2034'; g.fillRect(0, 0, 512, 256);
   const rows = 6, rh = 256 / rows;
   for (let r = 0; r < rows; r++) {
