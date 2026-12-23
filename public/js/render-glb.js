@@ -181,6 +181,8 @@ export function instantiateHeroGlb(heroId, gltf) {
       { hand: leftHandSocket || fallbackL },
       { hand: rightHandSocket || fallbackR },
     ],
+    fallbackHandL: !leftHandSocket ? fallbackL : null,
+    fallbackHandR: !rightHandSocket ? fallbackR : null,
     legs: [],
     tails: [],
     coat: null,
@@ -300,4 +302,63 @@ export function animateHeroGlb(rig, st) {
   rig.spin.rotation.y = attackSpin;
   rig.fall.rotation.z = fallZ;
   rig.fall.position.y = fallY;
+
+  // Dynamic weapon-socket motion for unrigged GLBs so weapons never drag through the floor
+  // or stay frozen during punches, slashes, slams, runs, jumps, or hit recoil.
+  const handR = rig.fallbackHandR;
+  const handL = rig.fallbackHandL;
+  if (handR || handL) {
+    let wRotZ = 0.72 + Math.sin(t * 2.5) * 0.05; // poised forward/diagonal ready angle
+    let wRotX = -0.14;
+    let wPosX = 0;
+    let wPosY = Math.sin(t * 2.5) * 0.02;
+    let lRotZ = 0.45 + Math.sin(t * 2.5 + 1.0) * 0.04;
+    let lRotX = 0.12;
+
+    if (run > 0.01 && !st.air) {
+      wRotZ += Math.sin(rig.phase) * 0.28 * run;
+      wPosX += Math.cos(rig.phase) * 0.05 * run;
+      lRotZ -= Math.sin(rig.phase) * 0.22 * run;
+    }
+    if (st.air) {
+      wRotZ += st.vy > 0 ? 0.48 : -0.22;
+      lRotZ += st.vy > 0 ? 0.35 : -0.15;
+    }
+    if (st.attackKey && st.attackT < 0.45) {
+      const p = st.attackT / 0.45;
+      // Fast windup (0..0.28), aggressive forward slash/slam (0.28..0.68), settle (0.68..1.0)
+      if (p < 0.28) {
+        const w = p / 0.28;
+        wRotZ += 1.05 * w;
+        wRotX -= 0.25 * w;
+        wPosX -= 0.14 * w;
+        wPosY += 0.24 * w;
+        lRotZ -= 0.4 * w;
+      } else {
+        const sw = (p - 0.28) / 0.72;
+        const arc = Math.sin(sw * Math.PI);
+        wRotZ = 0.72 + 1.05 * (1 - sw) - 1.35 * arc;
+        wRotX += 0.35 * arc;
+        wPosX += 0.34 * arc;
+        wPosY += 0.12 * (1 - sw) - 0.1 * arc;
+        lRotZ += 0.55 * arc;
+      }
+    }
+    if (st.hitW > 0) {
+      wRotZ += 0.5 * st.hitW;
+      wPosX -= 0.12 * st.hitW;
+      lRotZ -= 0.45 * st.hitW;
+    }
+    if (handR) {
+      handR.rotation.set(wRotX, 0, wRotZ);
+      handR.position.set(
+        (HERO_SPEC[rig.heroId] || HERO_SPEC.rex).handR[0] + wPosX,
+        (HERO_SPEC[rig.heroId] || HERO_SPEC.rex).handR[1] + wPosY,
+        (HERO_SPEC[rig.heroId] || HERO_SPEC.rex).handR[2],
+      );
+    }
+    if (handL) {
+      handL.rotation.set(lRotX, 0, lRotZ);
+    }
+  }
 }

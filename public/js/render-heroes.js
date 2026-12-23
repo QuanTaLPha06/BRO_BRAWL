@@ -586,10 +586,6 @@ export function buildHero(heroId) {
   const rig = { root, fall, spin, pelvis, spine, neck, head, shared, mats, heroId, arms: [], legs: [], tails: [], coat: null, extras: [] };
 
   // ---------- LEGS ----------
-  const zenLegCircuitMat = heroId === 'zen'
-    ? texM(0xffffff, zenLegCircuitTex(), { roughness: 0.68, emissive: 0x22b8f5, emissiveMap: zenLegCircuitEmissive(), emissiveIntensity: 0.95 })
-    : null;
-
   for (const s of [-1, 1]) {
     const hipZ = s * (heroId === 'rex' ? 0.165 : heroId === 'nova' ? 0.135 : 0.145);
     const hip = grp(pelvis, 0, -0.04, hipZ);
@@ -686,9 +682,9 @@ export function buildHero(heroId) {
     part(spine, new THREE.BoxGeometry(0.022, 0.022, 0.032), violetTrim, 0.098, 0.68, 0);
   } else {
     // Mystic Zen (matches zen.png portrait!): dark inner tunic + white/gold upturned robe + giant gold prayer beads!
-    const robeWhite = M(L.top, { roughness: 0.72, side: THREE.DoubleSide });
-    const robePurple = M(L.top2, { roughness: 0.65, side: THREE.DoubleSide });
-    const beadGold = M(0xe8b24c, { metalness: 0.9, roughness: 0.22, emissive: 0x452600, emissiveIntensity: 0.18 });
+    const robeWhite = M(0xdcd6ec, { roughness: 0.78, side: THREE.DoubleSide });
+    const robePurple = M(L.top2, { roughness: 0.62, side: THREE.DoubleSide });
+    const beadGold = M(0xf0b848, { metalness: 0.92, roughness: 0.2, emissive: 0x553000, emissiveIntensity: 0.22 });
     // Fitted dark inner tunic
     part(spine, lathe([[0.185, 0.02], [0.21, 0.22], [0.255, 0.47], [0.225, 0.64], [0.11, 0.69]], 18), dark, 0, 0, 0, 0, -Math.PI / 2, 0, 1.12, 1, 0.80);
     // Open white outer robe upper torso
