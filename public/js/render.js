@@ -567,7 +567,7 @@ export function renderFrame() {
     if (F.ko) F.koT += dt;
     const hitW = F.flags.hs ? Math.max(0.75, F.hitT / 0.32) : Math.min(1, F.hitT / 0.2);
     if (R.isGlb) {
-      animateHeroGlb(R, { dt, t, speed, fwd, air: c.y > 0.08, vy: F.vy, attackKey: F.attackKey, attackT: F.attackT, hitW: F.ko ? 0 : hitW, ko: F.ko, koT: F.koT, maxSpeed: F.maxSpeed });
+      animateHeroGlb(R, { dt, t, speed, fwd, air: c.y > 0.08, vy: F.vy, attackKey: F.attackKey, attackT: F.attackT, hitW: F.ko ? 0 : hitW, ko: F.ko, koT: F.koT, maxSpeed: F.maxSpeed, cheer: matchStatus === 'finished' && !F.ko });
     } else {
       animateHero(R, { dt, t, speed, fwd, air: c.y > 0.08, vy: F.vy, attackKey: F.attackKey, attackT: F.attackT, hitW: F.ko ? 0 : hitW, ko: F.ko, koT: F.koT, maxSpeed: F.maxSpeed });
     }
@@ -671,6 +671,20 @@ function updateCamera(dt, t, pts) {
     let cx = me.cur.x - ux * camBack + rx * camSide;
     let cz = me.cur.z - uz * camBack + rz * camSide;
     let cy = 3.25 + me.cur.y * 0.45;
+    // Gently lift/nudge camera away from tall arena pillars so sightlines stay clear
+    for (const ob of DEFAULT_OBSTACLES) {
+      if (ob.kind !== 'pillar') continue;
+      const dxo = cx - ob.x, dzo = cz - ob.z;
+      const doDist = Math.hypot(dxo, dzo);
+      if (doDist < ob.r + 1.55) {
+        const push = (ob.r + 1.55 - doDist);
+        const nx = doDist > 0.01 ? dxo / doDist : -ux;
+        const nz = doDist > 0.01 ? dzo / doDist : -uz;
+        cx += nx * push * 0.7;
+        cz += nz * push * 0.7;
+        cy += push * 0.85;
+      }
+    }
     // Gently pull closer/higher if behind arena rim so view stays unobstructed
     const cr = Math.hypot(cx, cz);
     if (cr > 16.5) {

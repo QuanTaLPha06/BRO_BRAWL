@@ -292,7 +292,7 @@ socket.on('weapons', (map) => {
 
 socket.on('ultReady', ({ id, name }) => {
   if (!match) return;
-  if (id === you) { toast(`⚡ ${name} ULT READY — press F!`); sfx('shield'); say('special'); }
+  if (id === you) { toast(`⚡ ${name} ULT READY — press F!`); sfx('ult_ready'); say('special'); }
 });
 
 socket.on('go', () => { $('countdown').textContent = 'FIGHT!'; pop($('countdown')); sfx('go'); say('go'); setTimeout(() => { $('countdown').textContent = ''; }, 800); });
@@ -323,7 +323,7 @@ socket.on('hit', (h) => {
     if (aPct > 0 && aPct < 0.25 && aPct > dPct) { match.comeback.add(h.by); say('comeback'); }
   }
   safe('onHit', h);
-  sfx(h.dmg >= 18 ? 'heavy' : 'hit');
+  sfx(h.dmg >= 18 ? 'heavy' : 'hit', { combo: h.combo });
   if (h.first) say('firstHit');
   if (h.by === you && h.combo >= 2) {
     match.bestCombo = Math.max(match.bestCombo, h.combo);
@@ -343,7 +343,7 @@ socket.on('chaos', ({ type }) => {
   b.textContent = type === 'lowgrav' ? '🌙 CHAOS: LOW GRAVITY' : type === 'roulette' ? '🎰 CHAOS: WEAPON ROULETTE' : '⚡ CHAOS: POWER SURGE (+50% DMG)';
   b.classList.add('on');
   say('chaos_' + type);
-  sfx('shield');
+  sfx(type === 'roulette' ? 'roulette' : 'chaos');
 });
 
 socket.on('swarm', ({ agent, reason }) => {
@@ -364,6 +364,7 @@ socket.on('matchEnd', (r) => {
   setTimeout(() => {
     if (lastResult !== r) return;
     say(draw ? 'draw' : won ? 'victory' : 'defeat');
+    sfx(draw ? 'ko' : won ? 'victory' : 'defeat');
     $('resultTitle').textContent = draw ? 'DRAW' : won ? 'VICTORY' : 'DEFEAT';
     $('resultTitle').className = won ? '' : 'lose';
     $('resultSub').textContent = r.reason === 'ko' ? `K.O. at ${r.time}s` : r.reason === 'time' ? 'Time up - decided on remaining health' : 'Opponent left the match';

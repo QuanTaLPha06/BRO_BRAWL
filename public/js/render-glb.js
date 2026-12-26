@@ -496,6 +496,9 @@ export function animateHeroGlb(rig, st) {
     if (st.ko) {
       want = 'ko';
       fade = 0.12;
+    } else if (st.cheer && rig.actions.cheer) {
+      want = 'cheer';
+      fade = 0.16;
     } else if (st.hitW > 0.25 && rig.actions.hit) {
       want = rig.jab ? 'hit' : (rig.actions.hitB ? 'hitB' : 'hit');
       fade = 0.06;

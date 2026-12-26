@@ -60,6 +60,11 @@ const LINES = {
     'OVERDRIVE! DAMAGE THROUGH THE ROOF!',
     'CHAOS SURGE! DO NOT GET HIT!',
   ],
+  chaos_roulette: [
+    'SPIN THE WHEEL! NEW WEAPONS FOR EVERYONE!',
+    'WEAPON ROULETTE! ADAPT OR GET BONKED!',
+    'MYSTERY GEAR DROP! TRY IT OUT!',
+  ],
   comeback: [
     'STOP EVERYTHING! IS THAT A COMEBACK?!',
     'OH NO! THE TABLES ARE TURNING!',
@@ -260,10 +265,11 @@ function playNoise(ctx, { filterType = 'bandpass', startFreq = 1200, endFreq = 4
 }
 
 /**
- * Play a synthesized sound effect by name:
- * hit, heavy, whoosh, projectile, shield, jump, countdown, go, ui_click, ko
+ * Play a synthesized sound effect by name (with optional { combo } pitch escalation):
+ * hit, heavy, whoosh, projectile, shield, jump, countdown, go, ui_click, ko,
+ * victory, defeat, chaos, roulette, ult_ready, forge_done, equip
  */
-export function sfx(name) {
+export function sfx(name, opts = {}) {
   if (muted) return;
   try {
     const ctx = getAudioContext();
@@ -272,56 +278,109 @@ export function sfx(name) {
       const p = ctx.resume();
       if (p && typeof p.catch === 'function') p.catch(() => {});
     }
+    const combo = Math.max(0, Math.min(8, Number(opts.combo) || 0));
+    const comboMul = 1 + combo * 0.055;
+    const jitter = 0.95 + Math.random() * 0.1;
 
     switch (name) {
       case 'hit':
-        playTone(ctx, { type: 'triangle', startFreq: 210, endFreq: 55, duration: 0.1, gain: 0.28 });
-        playNoise(ctx, { filterType: 'bandpass', startFreq: 1800, endFreq: 450, q: 1.0, duration: 0.075, gain: 0.18 });
+        playTone(ctx, { type: 'triangle', startFreq: 215 * comboMul * jitter, endFreq: 55, duration: 0.105, gain: 0.28 });
+        playTone(ctx, { type: 'square', startFreq: 420 * comboMul, endFreq: 160, duration: 0.045, gain: 0.07 });
+        playNoise(ctx, { filterType: 'bandpass', startFreq: 1900 * comboMul, endFreq: 460, q: 1.0, duration: 0.075, gain: 0.19 });
         break;
 
       case 'heavy':
-        playTone(ctx, { type: 'sawtooth', startFreq: 140, endFreq: 34, duration: 0.26, gain: 0.26 });
-        playTone(ctx, { type: 'sine', startFreq: 95, endFreq: 28, duration: 0.3, gain: 0.3 });
-        playNoise(ctx, { filterType: 'lowpass', startFreq: 1100, endFreq: 180, q: 0.8, duration: 0.22, gain: 0.24 });
+        playTone(ctx, { type: 'sawtooth', startFreq: 150 * Math.min(1.3, comboMul), endFreq: 32, duration: 0.28, gain: 0.27 });
+        playTone(ctx, { type: 'sine', startFreq: 98, endFreq: 26, duration: 0.34, gain: 0.34 });
+        playTone(ctx, { type: 'triangle', startFreq: 320 * comboMul, endFreq: 88, duration: 0.12, gain: 0.12 });
+        playNoise(ctx, { filterType: 'lowpass', startFreq: 1350, endFreq: 160, q: 0.85, duration: 0.24, gain: 0.26 });
         break;
 
       case 'whoosh':
-        playNoise(ctx, { filterType: 'bandpass', startFreq: 320, endFreq: 1650, q: 2.0, duration: 0.16, gain: 0.16 });
+        playNoise(ctx, { filterType: 'bandpass', startFreq: 300 * jitter, endFreq: 1800 * jitter, q: 2.2, duration: 0.15, gain: 0.17 });
         break;
 
       case 'projectile':
-        playTone(ctx, { type: 'sawtooth', startFreq: 920, endFreq: 220, duration: 0.18, gain: 0.13 });
-        playTone(ctx, { type: 'sine', startFreq: 1200, endFreq: 360, duration: 0.12, gain: 0.08 });
+        playTone(ctx, { type: 'sawtooth', startFreq: 940 * jitter, endFreq: 210, duration: 0.18, gain: 0.13 });
+        playTone(ctx, { type: 'sine', startFreq: 1280 * jitter, endFreq: 340, duration: 0.12, gain: 0.09 });
         break;
 
       case 'shield':
-        playTone(ctx, { type: 'sine', startFreq: 420, endFreq: 840, duration: 0.22, gain: 0.15 });
-        playTone(ctx, { type: 'triangle', startFreq: 630, endFreq: 1260, duration: 0.26, gain: 0.08, delay: 0.02 });
+        playTone(ctx, { type: 'sine', startFreq: 420, endFreq: 840, duration: 0.22, gain: 0.16 });
+        playTone(ctx, { type: 'triangle', startFreq: 630, endFreq: 1260, duration: 0.28, gain: 0.09, delay: 0.025 });
         break;
 
       case 'jump':
-        playTone(ctx, { type: 'sine', startFreq: 190, endFreq: 470, duration: 0.14, gain: 0.15 });
+        playTone(ctx, { type: 'sine', startFreq: 185 * jitter, endFreq: 490, duration: 0.14, gain: 0.15 });
         break;
 
       case 'countdown':
-        playTone(ctx, { type: 'square', startFreq: 440, endFreq: 430, duration: 0.14, gain: 0.1 });
+        playTone(ctx, { type: 'square', startFreq: 440, endFreq: 432, duration: 0.13, gain: 0.1 });
+        playTone(ctx, { type: 'triangle', startFreq: 220, endFreq: 216, duration: 0.13, gain: 0.08 });
         break;
 
       case 'go':
         playTone(ctx, { type: 'sawtooth', startFreq: 523.25, endFreq: 523.25, duration: 0.11, gain: 0.14 });
-        playTone(ctx, { type: 'sawtooth', startFreq: 659.25, endFreq: 659.25, duration: 0.11, gain: 0.14, delay: 0.07 });
-        playTone(ctx, { type: 'sawtooth', startFreq: 1046.5, endFreq: 1046.5, duration: 0.34, gain: 0.16, delay: 0.14 });
+        playTone(ctx, { type: 'sawtooth', startFreq: 659.25, endFreq: 659.25, duration: 0.11, gain: 0.14, delay: 0.06 });
+        playTone(ctx, { type: 'sawtooth', startFreq: 783.99, endFreq: 783.99, duration: 0.12, gain: 0.13, delay: 0.11 });
+        playTone(ctx, { type: 'sawtooth', startFreq: 1046.5, endFreq: 1046.5, duration: 0.36, gain: 0.16, delay: 0.16 });
         break;
 
       case 'ui_click':
-        playTone(ctx, { type: 'triangle', startFreq: 760, endFreq: 520, duration: 0.045, gain: 0.1 });
+        playTone(ctx, { type: 'triangle', startFreq: 780 * jitter, endFreq: 520, duration: 0.042, gain: 0.09 });
+        break;
+
+      case 'equip':
+        playTone(ctx, { type: 'triangle', startFreq: 460, endFreq: 720, duration: 0.08, gain: 0.12 });
+        playTone(ctx, { type: 'sine', startFreq: 920, endFreq: 1240, duration: 0.11, gain: 0.1, delay: 0.05 });
+        break;
+
+      case 'forge_done':
+        playTone(ctx, { type: 'square', startFreq: 260, endFreq: 120, duration: 0.09, gain: 0.14 });
+        playNoise(ctx, { filterType: 'highpass', startFreq: 2200, endFreq: 900, q: 1.4, duration: 0.12, gain: 0.15 });
+        playTone(ctx, { type: 'sine', startFreq: 523.25, endFreq: 523.25, duration: 0.18, gain: 0.11, delay: 0.08 });
+        playTone(ctx, { type: 'sine', startFreq: 659.25, endFreq: 659.25, duration: 0.2, gain: 0.11, delay: 0.14 });
+        playTone(ctx, { type: 'triangle', startFreq: 1046.5, endFreq: 1046.5, duration: 0.34, gain: 0.13, delay: 0.2 });
+        break;
+
+      case 'ult_ready':
+        playTone(ctx, { type: 'sawtooth', startFreq: 440, endFreq: 440, duration: 0.09, gain: 0.09 });
+        playTone(ctx, { type: 'sawtooth', startFreq: 659.25, endFreq: 659.25, duration: 0.09, gain: 0.1, delay: 0.07 });
+        playTone(ctx, { type: 'triangle', startFreq: 880, endFreq: 1320, duration: 0.26, gain: 0.14, delay: 0.14 });
+        break;
+
+      case 'chaos':
+        playTone(ctx, { type: 'sawtooth', startFreq: 260, endFreq: 980, duration: 0.36, gain: 0.12 });
+        playTone(ctx, { type: 'sine', startFreq: 520, endFreq: 140, duration: 0.26, gain: 0.12, delay: 0.28 });
+        playNoise(ctx, { filterType: 'bandpass', startFreq: 600, endFreq: 2400, q: 2.5, duration: 0.32, gain: 0.12 });
+        break;
+
+      case 'roulette':
+        for (let i = 0; i < 4; i++) {
+          playTone(ctx, { type: 'square', startFreq: 520 + i * 110, endFreq: 440 + i * 90, duration: 0.055, gain: 0.08, delay: i * 0.065 });
+        }
+        playTone(ctx, { type: 'sine', startFreq: 1046.5, endFreq: 1318.5, duration: 0.26, gain: 0.14, delay: 0.28 });
+        break;
+
+      case 'victory':
+        playTone(ctx, { type: 'sawtooth', startFreq: 523.25, endFreq: 523.25, duration: 0.14, gain: 0.12 });
+        playTone(ctx, { type: 'sawtooth', startFreq: 659.25, endFreq: 659.25, duration: 0.14, gain: 0.12, delay: 0.12 });
+        playTone(ctx, { type: 'sawtooth', startFreq: 783.99, endFreq: 783.99, duration: 0.16, gain: 0.12, delay: 0.24 });
+        playTone(ctx, { type: 'sawtooth', startFreq: 1046.5, endFreq: 1046.5, duration: 0.55, gain: 0.15, delay: 0.38 });
+        playTone(ctx, { type: 'sine', startFreq: 523.25, endFreq: 523.25, duration: 0.55, gain: 0.11, delay: 0.38 });
+        break;
+
+      case 'defeat':
+        playTone(ctx, { type: 'triangle', startFreq: 392, endFreq: 370, duration: 0.2, gain: 0.15 });
+        playTone(ctx, { type: 'triangle', startFreq: 349.23, endFreq: 330, duration: 0.22, gain: 0.14, delay: 0.18 });
+        playTone(ctx, { type: 'sawtooth', startFreq: 261.63, endFreq: 196, duration: 0.45, gain: 0.11, delay: 0.36 });
         break;
 
       case 'ko':
-        playTone(ctx, { type: 'sawtooth', startFreq: 260, endFreq: 36, duration: 0.55, gain: 0.24 });
-        playTone(ctx, { type: 'sine', startFreq: 120, endFreq: 28, duration: 0.6, gain: 0.32 });
-        playNoise(ctx, { filterType: 'lowpass', startFreq: 1400, endFreq: 120, q: 0.7, duration: 0.45, gain: 0.26 });
-        playTone(ctx, { type: 'triangle', startFreq: 520, endFreq: 180, duration: 0.28, gain: 0.14, delay: 0.08 });
+        playTone(ctx, { type: 'sawtooth', startFreq: 270, endFreq: 34, duration: 0.58, gain: 0.25 });
+        playTone(ctx, { type: 'sine', startFreq: 128, endFreq: 26, duration: 0.65, gain: 0.34 });
+        playNoise(ctx, { filterType: 'lowpass', startFreq: 1550, endFreq: 110, q: 0.7, duration: 0.48, gain: 0.28 });
+        playTone(ctx, { type: 'triangle', startFreq: 540, endFreq: 170, duration: 0.32, gain: 0.14, delay: 0.08 });
         break;
 
       default:

@@ -1,7 +1,9 @@
-// Reality Forge UI: capture/upload -> downscale -> POST /api/forge -> weapon card -> arsenal (localStorage).
+// Reality Forge UI: capture/upload/drag-drop -> downscale -> POST /api/forge -> weapon card -> arsenal (localStorage).
+import { sfx } from './audio.js';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let archetypes = {};
+let archetypeStats = {};
 let imageData = null;
 let toast = () => {};
 const listeners = [];
@@ -31,8 +33,20 @@ function renderArsenal() {
       <button class="btn small ${w.id === equipped ? 'on' : ''}" data-eq="${esc(w.id)}">${w.id === equipped ? 'Equipped' : 'Equip'}</button>
       <button class="btn ghost small" data-del="${esc(w.id)}">✕</button></div>`).join('')
     : '<p class="muted">No weapons yet. Forge one!</p>';
-  for (const b of $('arsenal').querySelectorAll('[data-eq]')) b.onclick = () => { localStorage.setItem('bb_equipped', b.dataset.eq); listeners.forEach(f => f()); };
+  for (const b of $('arsenal').querySelectorAll('[data-eq]')) b.onclick = () => { localStorage.setItem('bb_equipped', b.dataset.eq); sfx('equip'); listeners.forEach(f => f()); };
   for (const b of $('arsenal').querySelectorAll('[data-del]')) b.onclick = () => saveArsenal(getArsenal().filter(w => w.id !== b.dataset.del));
+}
+
+function statBadges(arch) {
+  const m = archetypeStats[arch];
+  if (!m) return '';
+  const fmt = (label, val) => {
+    const pct = Math.round((val - 1) * 100);
+    const cls = pct > 0 ? 'up' : pct < 0 ? 'dn' : '';
+    const txt = pct === 0 ? 'BASE' : `${pct > 0 ? '+' : ''}${pct}%`;
+    return `<span class="stat-chip ${cls}"><b>${label}</b> ${txt}</span>`;
+  };
+  return `<div class="stat-chips">${fmt('DMG', m.dmgMul ?? 1)}${fmt('SPD', m.speedMul ?? 1)}${fmt('KNOCK', m.knockMul ?? 1)}${fmt('RANGE', m.rangeMul ?? 1)}</div>`;
 }
 
 function renderWeapon(w) {
@@ -50,6 +64,7 @@ function renderWeapon(w) {
       <dt>Class</dt><dd>${esc(archetypes[w.archetype] || w.archetype)}</dd>
       <dt>Special</dt><dd>${esc(w.ability)}</dd>
     </dl>
+    ${statBadges(w.archetype)}
     <p class="muted" style="font-size:13px;margin-bottom:0">Equipped! Stats use the fixed, balanced ${esc(archetypes[w.archetype] || w.archetype)} profile.</p>`;
 }
 
@@ -83,15 +98,17 @@ export async function initForge(opts) {
   try {
     const st = await (await fetch('/api/forge/status')).json();
     archetypes = st.archetypes || {};
+    archetypeStats = st.archetypeStats || {};
     if (!st.ai) {
       $('forgeStatus').textContent = 'AI vision is not configured on this server (GEMINI_API_KEY missing). Use the manual forge below.';
       $('manualBox').open = true;
     }
   } catch { /* offline */ }
-  $('manualArch').innerHTML = Object.entries(archetypes).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
+  const fallbackArch = { heavy_melee: 'Heavy Melee', light_melee: 'Light Melee', projectile: 'Projectile', energy: 'Energy Cannon', sonic: 'Sonic', shield: 'Shield', gravity: 'Gravity', precision: 'Precision' };
+  const archList = Object.keys(archetypes).length ? archetypes : fallbackArch;
+  $('manualArch').innerHTML = Object.entries(archList).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
 
-  $('fileInput').onchange = async (e) => {
-    const file = e.target.files[0];
+  const handleFile = async (file) => {
     if (!file) return;
     if (!/^image\/(jpeg|png|webp)$/.test(file.type)) { $('forgeStatus').textContent = 'Please choose a JPEG, PNG or WebP image.'; return; }
     if (file.size > 15 * 1024 * 1024) { $('forgeStatus').textContent = 'That image is too large (max 15 MB before compression).'; return; }
@@ -103,6 +120,18 @@ export async function initForge(opts) {
     } catch (err) { $('forgeStatus').textContent = err.message; }
   };
 
+  $('fileInput').onchange = (e) => handleFile(e.target.files[0]);
+  const dz = $('dropZone');
+  if (dz) {
+    dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('drag'); });
+    dz.addEventListener('dragleave', () => dz.classList.remove('drag'));
+    dz.addEventListener('drop', (e) => {
+      e.preventDefault(); dz.classList.remove('drag');
+      const file = e.dataTransfer?.files?.[0];
+      if (file) handleFile(file);
+    });
+  }
+
   $('btnAnalyse').onclick = async () => {
     if (!imageData) return;
     $('btnAnalyse').disabled = true;
@@ -111,6 +140,7 @@ export async function initForge(opts) {
     try {
       const { weapon } = await post('/api/forge', { image: imageData });
       renderWeapon(weapon); addToArsenal(weapon); renderArsenal();
+      sfx('forge_done');
       $('forgeStatus').textContent = 'Weapon forged and equipped!';
       toast(`Forged ${weapon.name}!`);
     } catch (err) {
@@ -125,9 +155,10 @@ export async function initForge(opts) {
   $('btnManual').onclick = async () => {
     try {
       const obj = $('manualObject').value.trim();
-      const { weapon } = await post('/api/forge/manual', { archetype: $('manualArch').value, name: obj ? `${obj} ${archetypes[$('manualArch').value] || ''}` : '', color: $('manualColor').value });
+      const { weapon } = await post('/api/forge/manual', { archetype: $('manualArch').value, name: obj ? `${obj} ${archList[$('manualArch').value] || ''}` : '', color: $('manualColor').value });
       if (obj) weapon.object = { name: obj, confidence: null, materials: [] };
       renderWeapon(weapon); addToArsenal(weapon); renderArsenal();
+      sfx('forge_done');
       toast(`Forged ${weapon.name} (manual)`);
     } catch (err) { $('forgeStatus').textContent = err.message; }
   };

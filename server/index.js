@@ -21,7 +21,12 @@ app.use(express.static(path.join(__dirname, '..', 'public')));
 app.use('/vendor/three', express.static(path.join(__dirname, '..', 'node_modules', 'three', 'build')));
 app.use('/vendor/three-addons', express.static(path.join(__dirname, '..', 'node_modules', 'three', 'examples', 'jsm')));
 app.get('/api/health', (_req, res) => res.json({ ok: true, rooms: rooms.size }));
-app.get('/api/forge/status', (_req, res) => res.json({ ai: !!(process.env.ANTHROPIC_API_KEY || process.env.GEMINI_API_KEY), provider: process.env.ANTHROPIC_API_KEY ? 'claude' : 'gemini', archetypes: Object.fromEntries(Object.entries(ARCHETYPES).map(([k, v]) => [k, v.label])) }));
+app.get('/api/forge/status', (_req, res) => res.json({
+  ai: !!(process.env.ANTHROPIC_API_KEY || process.env.GEMINI_API_KEY),
+  provider: process.env.ANTHROPIC_API_KEY ? 'claude' : 'gemini',
+  archetypes: Object.fromEntries(Object.entries(ARCHETYPES).map(([k, v]) => [k, v.label])),
+  archetypeStats: ARCHETYPES,
+}));
 // attach a signed token to every forged weapon so any server instance can accept it on equip
 app.use('/api/forge', (req, res, next) => {
   const json = res.json.bind(res);
