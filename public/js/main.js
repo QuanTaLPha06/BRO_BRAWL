@@ -476,10 +476,15 @@ function buildHud() {
   const me = match.players.find(p => p.id === you);
   const h = CFG.heroes[me.hero];
   $('abilityBar').innerHTML = [['basic', 'J'], ['q', 'Q'], ['e', 'E'], ['r', 'R']].map(([k, key]) =>
-    `<div class="ab" id="ab-${k}"><span class="key">${key}</span><span class="icon">${ICONS[h[k].type] || '✦'}</span>${h[k].name}<div class="cdv"></div><div class="cdt"></div></div>`).join('');
+    `<button type="button" class="ab" id="ab-${k}" data-ab="${k}"><span class="key">${key}</span><span class="icon">${ICONS[h[k].type] || '✦'}</span><span class="ab-lbl">${h[k].name}</span><div class="cdv"></div><div class="cdt"></div></button>`).join('');
+  for (const btn of $('abilityBar').querySelectorAll('[data-ab]')) {
+    btn.onclick = () => { if (inMatch()) socket.emit('ability', { key: btn.dataset.ab }); };
+  }
   refreshWeaponSlot();
   $('swarmTag').classList.remove('on');
   $('timer').textContent = CFG.game.roundTime;
+  $('lowHpVignette')?.classList.remove('on');
+  $('ultBanner')?.classList.remove('on');
 }
 
 function refreshWeaponSlot() {
@@ -487,9 +492,29 @@ function refreshWeaponSlot() {
   $('ab-f')?.remove();
   const me = match.players.find(p => p.id === you);
   const w = me && me.weapon;
-  if (!w) return;
+  const wrap = $('ultWrap');
+  if (!w) {
+    bar.insertAdjacentHTML('beforeend', `<button type="button" class="ab ab-weapon locked" id="ab-f" title="Forge & equip a weapon in Reality Forge to unlock F"><span class="key">F</span><span class="icon">🔧</span><span class="ab-lbl">FORGE ULT</span><div class="cdv"></div><div class="cdt">LOCK</div></button>`);
+    $('ab-f').onclick = () => toast('Equip a weapon in Reality Forge (or wait for Weapon Roulette!) to unlock F.');
+    if (wrap) {
+      wrap.classList.add('locked');
+      wrap.classList.remove('charged');
+      wrap.style.setProperty('--wc', '#8b5cff');
+      $('ultName').textContent = 'WEAPON ULT · EQUIP IN REALITY FORGE';
+      $('ultText').textContent = 'LOCKED';
+      $('ultFill').style.width = '0%';
+    }
+    $('ultBanner')?.classList.remove('on');
+    return;
+  }
   const wa = (CFG.weaponAttacks || {})[w.archetype] || {};
-  bar.insertAdjacentHTML('beforeend', `<div class="ab ab-weapon" id="ab-f" style="border-color:${esc(w.color)};box-shadow:0 0 18px ${esc(w.color)}"><span class="key">F</span><span class="icon">${wa.icon || '🗡'}</span>${esc(w.name)}<div class="cdv"></div><div class="cdt"></div></div>`);
+  bar.insertAdjacentHTML('beforeend', `<button type="button" class="ab ab-weapon" id="ab-f" style="--wc:${esc(w.color)};border-color:${esc(w.color)};box-shadow:0 0 18px ${esc(w.color)}"><span class="key">F</span><span class="icon">${wa.icon || '🗡'}</span><span class="ab-lbl">${esc(w.name)}</span><div class="cdv"></div><div class="cdt"></div></button>`);
+  $('ab-f').onclick = () => { if (inMatch()) socket.emit('ability', { key: 'f' }); };
+  if (wrap) {
+    wrap.classList.remove('locked');
+    wrap.style.setProperty('--wc', w.color || '#ffb020');
+    $('ultName').textContent = `${w.name} · ${w.ability || 'ULT'}`;
+  }
 }
 
 function pop(el) { el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
@@ -514,22 +539,48 @@ function updateHud(st) {
   $('timer').classList.toggle('low', st.s === 'active' && left <= 10);
   const me = st.p.find(p => p.id === you);
   if (me) {
+    const lowHp = st.s === 'active' && me.hp > 0 && me.hp / Math.max(1, me.mhp) <= 0.28;
+    $('lowHpVignette')?.classList.toggle('on', lowHp);
+    const myW = match.players.find(p => p.id === you).weapon;
     const h = CFG.heroes[match.players.find(p => p.id === you).hero];
     for (const k of ['basic', 'q', 'e', 'r', 'f']) {
       const el = $('ab-' + k); if (!el) continue;
       const cd = me.cd[k] || 0;
-      const myW = match.players.find(p => p.id === you).weapon;
       const maxCd = k === 'f' ? ((CFG.weaponAttacks || {})[myW?.archetype]?.cd || 1) : h[k].cd;
-      el.querySelector('.cdv').style.height = cd > 0 ? Math.min(100, cd / maxCd * 100) + '%' : '0';
       if (k === 'f') {
+        const wrap = $('ultWrap');
+        const ban = $('ultBanner');
+        if (!myW) {
+          el.querySelector('.cdv').style.height = '100%';
+          el.querySelector('.cdt').textContent = 'LOCK';
+          el.classList.remove('ready', 'ult-ready');
+          wrap?.classList.add('locked');
+          wrap?.classList.remove('charged');
+          ban?.classList.remove('on');
+          continue;
+        }
         const need = CFG.game.ultCharge || 20, uc = me.uc || 0;
         const charged = uc >= need;
+        const readyNow = charged && cd <= 0;
         el.querySelector('.cdv').style.height = charged ? (cd > 0 ? Math.min(100, cd / maxCd * 100) + '%' : '0') : (100 - uc / need * 100) + '%';
-        el.querySelector('.cdt').textContent = charged ? (cd > 0.05 ? Math.ceil(cd) : 'ULT') : `${uc}/${need}`;
-        el.classList.toggle('ready', charged && cd <= 0);
-        el.classList.toggle('ult-ready', charged && cd <= 0);
+        el.querySelector('.cdt').textContent = charged ? (cd > 0.05 ? Math.ceil(cd) : '') : `${uc}/${need}`;
+        el.classList.toggle('ready', readyNow);
+        el.classList.toggle('ult-ready', readyNow);
+        if (wrap) {
+          wrap.classList.remove('locked');
+          wrap.classList.toggle('charged', readyNow);
+          wrap.style.setProperty('--wc', myW.color || '#ffb020');
+          $('ultFill').style.width = charged ? (cd > 0 ? Math.max(0, 100 - cd / maxCd * 100) : 100) + '%' : Math.min(100, Math.round(uc / need * 100)) + '%';
+          $('ultText').textContent = readyNow ? 'READY · PRESS F!' : charged ? `COOLDOWN ${Math.ceil(cd)}s` : `${uc} / ${need} DMG`;
+        }
+        if (ban) {
+          ban.classList.toggle('on', readyNow && st.s === 'active');
+          ban.style.setProperty('--wc', myW.color || '#ffb020');
+          if (readyNow) ban.innerHTML = `⚡ ${esc(myW.name)} READY — PRESS <kbd>F</kbd>`;
+        }
         continue;
       }
+      el.querySelector('.cdv').style.height = cd > 0 ? Math.min(100, cd / maxCd * 100) + '%' : '0';
       el.querySelector('.cdt').textContent = cd > 0.05 && k !== 'basic' ? Math.ceil(cd) : '';
       el.classList.toggle('ready', cd <= 0);
     }

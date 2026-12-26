@@ -126,6 +126,7 @@
 
   <!-- HUD -->
   <section id="hud" class="screen hud">
+    <div class="low-hp-vignette" id="lowHpVignette"></div>
     <div class="hud-top">
       <div class="fighter left" id="hudP0"></div>
       <div class="timer" id="timer">99</div>
@@ -139,8 +140,15 @@
     <div class="combo" id="comboPop"></div>
     <div class="fps" id="fpsBox"></div>
     <button class="gear" id="btnGear" title="Settings (Esc)" aria-label="Settings">⚙</button>
-    <div class="abilities" id="abilityBar"></div>
-    <div class="controls-hint">WASD move · Space jump · J / Click attack · Q E R skills · F weapon</div>
+    <div class="hud-bottom">
+      <div class="ult-banner" id="ultBanner"></div>
+      <div class="ult-wrap" id="ultWrap">
+        <div class="ult-label"><span class="ult-key">F</span><span id="ultName">FORGED ULT</span><span class="ult-pct" id="ultText">0 / 20</span></div>
+        <div class="ult-track"><div class="ult-fill" id="ultFill"></div></div>
+      </div>
+      <div class="abilities" id="abilityBar"></div>
+      <div class="controls-hint"><kbd>WASD</kbd> move · <kbd>SPACE</kbd> jump · <kbd>J</kbd> / Click attack · <kbd>Q</kbd> <kbd>E</kbd> <kbd>R</kbd> skills · <kbd>F</kbd> weapon ult</div>
+    </div>
   </section>
 
   <!-- RESULTS -->
