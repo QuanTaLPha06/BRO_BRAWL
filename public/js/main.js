@@ -114,9 +114,9 @@ const FALLBACK_HEROES = {
 };
 
 function heroImg(id) {
-  const m = settings?.models || 'kaykit';
-  if (m === 'heroic' || m === 'procedural') return `/assets/${id}_heroic.png`;
-  if (m === 'kaykit_knight' && id === 'rex') return '/assets/knight.png';
+  const m = settings?.models || 'heroic';
+  if (m === 'kaykit') return `/assets/${id}_kaykit.png`;
+  if (m === 'kaykit_knight') return id === 'rex' ? '/assets/knight.png' : `/assets/${id}_kaykit.png`;
   return `/assets/${id}.png`;
 }
 
@@ -140,7 +140,7 @@ const keys = new Set();
 const settings = {
   muted: store.get('bb_muted', '0') === '1',
   quality: ['low', 'medium', 'high', 'ultra'].includes(store.get('bb_quality', 'auto')) ? store.get('bb_quality', 'auto') : 'auto',
-  models: ['kaykit', 'kaykit_knight', 'heroic', 'procedural'].includes(store.get('bb_models', 'kaykit')) ? store.get('bb_models', 'kaykit') : 'kaykit',
+  models: ['heroic', 'kaykit', 'kaykit_knight', 'procedural'].includes(store.get('bb_models', 'heroic')) ? store.get('bb_models', 'heroic') : 'heroic',
   fps: store.get('bb_fps', '0') === '1',
 };
 let fpsTimer = null;

@@ -10,9 +10,10 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { makeShared } from './render-util.js';
+import { buildAutoRiggedHumanoid, animateAutoRig } from './render-autorig.js';
 
-const MODEL_STYLES = ['kaykit', 'kaykit_knight', 'heroic', 'procedural'];
-let currentStyle = 'kaykit';
+const MODEL_STYLES = ['heroic', 'kaykit', 'kaykit_knight', 'procedural'];
+let currentStyle = 'heroic';
 
 const KAYKIT_PACK_URLS = [
   '/assets/animations/Rig_Medium_MovementBasic.glb',
@@ -293,6 +294,53 @@ export function instantiateHeroGlb(heroId, bundle) {
   fall.add(spin);
   spin.add(body);
 
+  // Auto-rig unrigged realistic Tripo3D PBR meshes (rex.glb, nova.glb) into real 17-bone SkinnedMesh fighters!
+  if (spec.kind === 'tripo') {
+    const autoRig = buildAutoRiggedHumanoid(
+      gltf.scene,
+      heroId,
+      spec.height,
+      (mm) => {
+        const next = enhanceMaterial(mm, shared, `tripo-${heroId}`);
+        mats.push(next);
+        return next;
+      },
+    );
+    if (autoRig) {
+      body.add(autoRig.model);
+      return {
+        root,
+        fall,
+        spin,
+        body,
+        shared,
+        mats,
+        heroId,
+        isGlb: true,
+        glbKind: 'tripo-rigged',
+        autoRig,
+        modelStyle: bundle?.style || currentStyle,
+        spec,
+        hasSkeletalAnims: false,
+        mixer: null,
+        actions: {},
+        curAnim: null,
+        arms: [
+          { hand: autoRig.handL },
+          { hand: autoRig.handR },
+        ],
+        legs: [],
+        tails: [],
+        coat: null,
+        scale: spec.height / 1.82,
+        phase: 0,
+        jab: 1,
+        koT: 0,
+        ghost: false,
+      };
+    }
+  }
+
   const model = SkeletonUtils.clone(gltf.scene);
 
   // Clean up stacked KayKit weapon props immediately so each fighter carries a crisp signature loadout
@@ -508,6 +556,11 @@ function playAnim(rig, want, fade = 0.14, forceRestart = false) {
  */
 export function animateHeroGlb(rig, st) {
   const { dt, t } = st;
+
+  if (rig.autoRig) {
+    animateAutoRig(rig, st);
+    return;
+  }
 
   if (rig.hasSkeletalAnims && rig.mixer) {
     // Detect landing transition for crisp Jump_Land squash recovery
