@@ -41,11 +41,10 @@ public/assets/    art cropped from the concept sheets
 ```
 
 ## Known limitations
-- Rooms and forged weapons live in server memory, so a server restart clears them (re-forge, recreate the room).
-- No reconnect-into-the-same-match: a disconnect mid-match counts as a forfeit.
-- Fighters are procedural low-poly models styled after the concept art (the 2D art is used for portraits and menus).
+- Rooms and forged weapons live in server memory, so a server restart clears them (re-forge, recreate the room; signed weapon tokens still work across serverless instances).
 - Built for keyboard and mouse on desktop. Menus are responsive, but there are no touch controls.
+- Tripo3D `rex.glb` and `nova.glb` use procedural weapon-socket motion until Mixamo/Blender skeletal clips are added; switch **Settings → 3D characters** to **Animated KayKit** for full skeletal animations across all fighters.
 
 ## Credits
-- Hero models/animations available in `public/assets/characters` and `public/assets/animations`: KayKit by Kay Lousberg (CC0), see licence files there.
+- Animated rigged hero models (`barbarian.glb`, `knight.glb`, `rogue_hooded.glb`, `mage.glb`) and `Rig_Medium_*.glb` combat/movement animation packs: KayKit by Kay Lousberg (CC0), see license files in `public/assets/characters/` and `public/assets/animations/`.
 - Concept art and hero portraits: project's own concept sheets.

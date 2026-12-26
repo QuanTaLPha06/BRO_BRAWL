@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { buildArena, DEFAULT_OBSTACLES } from './render-arena.js';
 import { buildHero, animateHero, setGhost, HERO_FX_COLOR, HERO_ABIL } from './render-heroes.js';
-import { preloadHeroGlb, instantiateHeroGlb, animateHeroGlb } from './render-glb.js';
+import { preloadHeroGlb, instantiateHeroGlb, animateHeroGlb, setModelStyle as setGlbStyle, getModelStyle as getGlbStyle, syncGlbWeaponProps } from './render-glb.js';
 import { buildWeapon } from './render-weapons.js';
 import { createFx, makeFresnelMat } from './render-fx.js';
 import { canvasTex, disposeObject } from './render-util.js';
@@ -208,6 +208,50 @@ function disposeFighter(F) {
   for (const o of [F.label, F.dcLabel, F.ring, F.blob, F.shield]) disposeObject(o);
 }
 
+function swapFighterRig(F, newRig) {
+  const prevRig = F.rig;
+  const prevWeapon = F.weapon ? F.weapon.group : null;
+  const prevMount = F.weapon ? F.weapon.mount : 'right';
+  newRig.root.position.copy(prevRig.root.position);
+  newRig.root.rotation.copy(prevRig.root.rotation);
+  scene.add(newRig.root);
+  if (prevWeapon) {
+    const arm = prevMount === 'left' ? newRig.arms[0] : newRig.arms[1];
+    arm.hand.add(prevWeapon);
+  }
+  syncGlbWeaponProps(newRig, !!prevWeapon, prevMount);
+  F.rig = newRig;
+  F.headY = 2.3 * newRig.scale;
+  scene.remove(prevRig.root);
+  disposeObject(prevRig.root);
+}
+
+function attachHeroStyle(F) {
+  const style = getGlbStyle();
+  if (style === 'procedural') {
+    if (F.rig.isGlb) swapFighterRig(F, buildHero(F.heroId));
+    return;
+  }
+  preloadHeroGlb(F.heroId, style).then((bundle) => {
+    if (fighters.get(F.id) !== F || getGlbStyle() !== style) return;
+    if (!bundle) {
+      if (F.rig.isGlb) swapFighterRig(F, buildHero(F.heroId));
+      return;
+    }
+    swapFighterRig(F, instantiateHeroGlb(F.heroId, bundle));
+  });
+}
+
+export function setModelStyle(style) {
+  const next = setGlbStyle(style);
+  for (const F of fighters.values()) attachHeroStyle(F);
+  return next;
+}
+
+export function getModelStyle() {
+  return getGlbStyle();
+}
+
 export function setFighters(list, you) {
   for (const F of fighters.values()) disposeFighter(F);
   fighters.clear();
@@ -240,26 +284,7 @@ export function setFighters(list, you) {
     rig.root.position.set(x0, 0, 0);
     fighters.set(p.id, F);
     if (p.weapon) setWeapon(p.id, p.weapon, true);
-
-    // Async swap to high-detail sculpted Tripo3D PBR GLB (zero-flash fallback while streaming)
-    preloadHeroGlb(p.hero).then((gltf) => {
-      if (!gltf || fighters.get(p.id) !== F) return;
-      const prevRig = F.rig;
-      const prevWeapon = F.weapon ? F.weapon.group : null;
-      const prevMount = F.weapon ? F.weapon.mount : 'right';
-      const newRig = instantiateHeroGlb(p.hero, gltf);
-      newRig.root.position.copy(prevRig.root.position);
-      newRig.root.rotation.copy(prevRig.root.rotation);
-      scene.add(newRig.root);
-      if (prevWeapon) {
-        const arm = prevMount === 'left' ? newRig.arms[0] : newRig.arms[1];
-        arm.hand.add(prevWeapon);
-      }
-      F.rig = newRig;
-      F.headY = 2.3 * newRig.scale;
-      scene.remove(prevRig.root);
-      disposeObject(prevRig.root);
-    });
+    attachHeroStyle(F);
   });
 }
 
@@ -272,11 +297,12 @@ export function clearFighters() {
 export function setWeapon(playerId, weapon, silent = false) {
   const F = fighters.get(playerId); if (!F) return;
   if (F.weapon) { F.weapon.group.parent?.remove(F.weapon.group); disposeObject(F.weapon.group); F.weapon = null; }
-  if (!weapon) return;
+  if (!weapon) { syncGlbWeaponProps(F.rig, false); return; }
   const W = buildWeapon(weapon);
   const arm = W.mount === 'left' ? F.rig.arms[0] : F.rig.arms[1];
   W.group.position.set(0.02, -0.03, 0);
   arm.hand.add(W.group);
+  syncGlbWeaponProps(F.rig, true, W.mount);
   W.color = new THREE.Color(weapon.color || '#ffb020');
   F.weapon = W;
   if (!silent && fx) { const c = F.cur; fx.burst(c.x, 1.8, c.z, W.color, 28, 5, 0.3, 0.6, 0.3); fx.ring(c.x, 0.06, c.z, 2.2, W.color, 0.5); }

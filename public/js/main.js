@@ -133,15 +133,18 @@ const keys = new Set();
 const settings = {
   muted: store.get('bb_muted', '0') === '1',
   quality: ['low', 'medium', 'high', 'ultra'].includes(store.get('bb_quality', 'auto')) ? store.get('bb_quality', 'auto') : 'auto',
+  models: ['heroic', 'kaykit', 'kaykit_knight', 'procedural'].includes(store.get('bb_models', 'heroic')) ? store.get('bb_models', 'heroic') : 'heroic',
   fps: store.get('bb_fps', '0') === '1',
 };
 let fpsTimer = null;
 function applySettings() {
   try { setMuted(settings.muted); } catch { /* ignore */ }
   safe('setQuality', settings.quality);
+  safe('setModelStyle', settings.models);
   $('setMute').textContent = settings.muted ? 'Muted' : 'On';
   $('setMute').setAttribute('aria-pressed', String(settings.muted));
   $('setQuality').value = settings.quality;
+  if ($('setModels')) $('setModels').value = settings.models;
   $('setFps').textContent = settings.fps ? 'On' : 'Off';
   $('setFps').setAttribute('aria-pressed', String(settings.fps));
   $('fpsBox').classList.toggle('on', settings.fps);
@@ -157,6 +160,7 @@ $('settingsModal').addEventListener('mousedown', (e) => { if (e.target === $('se
 $('setMute').onclick = () => { settings.muted = !settings.muted; store.set('bb_muted', settings.muted ? '1' : '0'); applySettings(); };
 $('setFps').onclick = () => { settings.fps = !settings.fps; store.set('bb_fps', settings.fps ? '1' : '0'); applySettings(); };
 $('setQuality').onchange = () => { settings.quality = $('setQuality').value; store.set('bb_quality', settings.quality); applySettings(); };
+if ($('setModels')) $('setModels').onchange = () => { settings.models = $('setModels').value; store.set('bb_models', settings.models); applySettings(); };
 // every button gets a click sound
 document.addEventListener('click', (e) => { if (e.target.closest?.('button')) sfx('ui_click'); });
 
