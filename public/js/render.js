@@ -560,6 +560,7 @@ export function renderFrame() {
     let speed = Math.hypot(F.vel.x, F.vel.z);
     if (!F.flags.mv && speed < 1.2) speed = 0;
     const fwd = F.vel.x * Math.cos(c.f) + F.vel.z * Math.sin(c.f);
+    const side = -F.vel.x * Math.sin(c.f) + F.vel.z * Math.cos(c.f);
     const R = F.rig;
     R.root.position.set(c.x, c.y, c.z);
     R.root.rotation.y = -c.f;
@@ -567,7 +568,7 @@ export function renderFrame() {
     if (F.ko) F.koT += dt;
     const hitW = F.flags.hs ? Math.max(0.75, F.hitT / 0.32) : Math.min(1, F.hitT / 0.2);
     if (R.isGlb) {
-      animateHeroGlb(R, { dt, t, speed, fwd, air: c.y > 0.08, vy: F.vy, attackKey: F.attackKey, attackT: F.attackT, hitW: F.ko ? 0 : hitW, ko: F.ko, koT: F.koT, maxSpeed: F.maxSpeed, cheer: matchStatus === 'finished' && !F.ko });
+      animateHeroGlb(R, { dt, t, speed, fwd, side, air: c.y > 0.08, vy: F.vy, attackKey: F.attackKey, attackT: F.attackT, hitW: F.ko ? 0 : hitW, ko: F.ko, koT: F.koT, maxSpeed: F.maxSpeed, cheer: matchStatus === 'finished' && !F.ko });
     } else {
       animateHero(R, { dt, t, speed, fwd, air: c.y > 0.08, vy: F.vy, attackKey: F.attackKey, attackT: F.attackT, hitW: F.ko ? 0 : hitW, ko: F.ko, koT: F.koT, maxSpeed: F.maxSpeed });
     }

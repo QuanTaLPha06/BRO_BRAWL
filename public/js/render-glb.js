@@ -11,8 +11,8 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { makeShared } from './render-util.js';
 
-const MODEL_STYLES = ['heroic', 'kaykit', 'kaykit_knight', 'procedural'];
-let currentStyle = 'heroic';
+const MODEL_STYLES = ['kaykit', 'kaykit_knight', 'heroic', 'procedural'];
+let currentStyle = 'kaykit';
 
 const KAYKIT_PACK_URLS = [
   '/assets/animations/Rig_Medium_MovementBasic.glb',
@@ -53,68 +53,84 @@ const KAYKIT_DEFAULT_PROPS = {
 // Rig_Medium clip choices mapped per KayKit character archetype + fallback embedded names
 const KAYKIT_ANIM_MAP = {
   barbarian: {
-    idle: ['Idle_A', 'idle'],
+    idle: ['Melee_2H_Idle', 'Idle_A', 'idle'],
     run: ['Running_A', 'run'],
     back: ['Walking_Backwards', 'run'],
+    strafeL: ['Running_Strafe_Left', 'Running_A', 'run'],
+    strafeR: ['Running_Strafe_Right', 'Running_A', 'run'],
     jump: ['Jump_Start', 'jump'],
     air: ['Jump_Idle', 'jump'],
+    land: ['Jump_Land', 'idle'],
     dodge: ['Dodge_Forward', 'dodge'],
     hit: ['Hit_A', 'hit'],
     hitB: ['Hit_B', 'hitB'],
     ko: ['Death_A', 'death'],
     cheer: ['cheer'],
     atk_basic: ['Melee_2H_Attack_Chop', 'throw'],
+    atk_basic_alt: ['Melee_2H_Attack_Slice', 'throw'],
     atk_q: ['Melee_2H_Attack_Spin', 'cast'],
     atk_e: ['Melee_2H_Attack_Stab', 'dodge'],
     atk_r: ['Melee_2H_Attack_Spinning', 'castLong'],
     atk_f: ['Melee_2H_Attack_Slice', 'throw'],
   },
   knight: {
-    idle: ['Idle_A', 'idle'],
+    idle: ['Melee_2H_Idle', 'Idle_A', 'idle'],
     run: ['Running_A', 'run'],
     back: ['Walking_Backwards', 'run'],
+    strafeL: ['Running_Strafe_Left', 'Running_A', 'run'],
+    strafeR: ['Running_Strafe_Right', 'Running_A', 'run'],
     jump: ['Jump_Start', 'jump'],
     air: ['Jump_Idle', 'jump'],
+    land: ['Jump_Land', 'idle'],
     dodge: ['Dodge_Forward', 'dodge'],
     hit: ['Hit_A', 'hit'],
     hitB: ['Hit_B', 'hitB'],
     ko: ['Death_A', 'death'],
     cheer: ['cheer'],
     atk_basic: ['Melee_2H_Attack_Chop', 'throw'],
+    atk_basic_alt: ['Melee_2H_Attack_Slice', 'throw'],
     atk_q: ['Melee_2H_Attack_Spin', 'cast'],
     atk_e: ['Melee_2H_Attack_Stab', 'dodge'],
     atk_r: ['Melee_2H_Attack_Spinning', 'castLong'],
     atk_f: ['Melee_2H_Attack_Slice', 'throw'],
   },
   rogue_hooded: {
-    idle: ['Idle_B', 'Idle_A', 'idle'],
+    idle: ['Melee_Unarmed_Idle', 'Idle_B', 'Idle_A', 'idle'],
     run: ['Running_B', 'Running_A', 'run'],
     back: ['Walking_Backwards', 'run'],
+    strafeL: ['Running_Strafe_Left', 'Running_B', 'run'],
+    strafeR: ['Running_Strafe_Right', 'Running_B', 'run'],
     jump: ['Jump_Start', 'jump'],
     air: ['Jump_Idle', 'jump'],
+    land: ['Jump_Land', 'idle'],
     dodge: ['Dodge_Forward', 'dodge'],
     hit: ['Hit_B', 'Hit_A', 'hit'],
     hitB: ['Hit_A', 'hitB'],
     ko: ['Death_A', 'death'],
     cheer: ['cheer'],
     atk_basic: ['Melee_1H_Attack_Slice_Diagonal', 'throw'],
+    atk_basic_alt: ['Melee_Dualwield_Attack_Chop', 'throw'],
     atk_q: ['Dodge_Forward', 'dodge'],
     atk_e: ['Melee_Dualwield_Attack_Slice', 'cast'],
     atk_r: ['Melee_Unarmed_Attack_Kick', 'castLong'],
     atk_f: ['Melee_Dualwield_Attack_Stab', 'throw'],
   },
   mage: {
-    idle: ['Idle_A', 'idle'],
+    idle: ['Idle_B', 'Idle_A', 'idle'],
     run: ['Running_A', 'run'],
     back: ['Walking_Backwards', 'run'],
+    strafeL: ['Running_Strafe_Left', 'Running_A', 'run'],
+    strafeR: ['Running_Strafe_Right', 'Running_A', 'run'],
     jump: ['Jump_Start', 'jump'],
     air: ['Jump_Idle', 'jump'],
+    land: ['Jump_Land', 'idle'],
     dodge: ['Dodge_Forward', 'dodge'],
     hit: ['Hit_A', 'hit'],
     hitB: ['Hit_B', 'hitB'],
     ko: ['Death_A', 'death'],
     cheer: ['cheer'],
     atk_basic: ['Ranged_Magic_Shoot', 'cast'],
+    atk_basic_alt: ['Throw', 'cast'],
     atk_q: ['Ranged_Magic_Spellcasting', 'castLong'],
     atk_e: ['Ranged_Magic_Raise', 'raise'],
     atk_r: ['Ranged_Magic_Spellcasting_Long', 'castLong'],
@@ -387,13 +403,15 @@ export function instantiateHeroGlb(heroId, bundle) {
       const clip = pickClip(candidates);
       if (!clip) continue;
       const act = mixer.clipAction(clip);
-      const isOneShot = state.startsWith('atk_') || state === 'hit' || state === 'hitB' || state === 'ko' || state === 'dodge' || state === 'jump';
+      const isOneShot = state.startsWith('atk_') || state === 'hit' || state === 'hitB' || state === 'ko' || state === 'dodge' || state === 'jump' || state === 'land';
       if (isOneShot) {
         act.setLoop(THREE.LoopOnce, 1);
         act.clampWhenFinished = state === 'ko';
       }
-      if (state.startsWith('atk_')) act.timeScale = 1.45;
-      if (state === 'run') act.timeScale = 1.15;
+      if (state.startsWith('atk_')) act.timeScale = spec.kaykit === 'rogue_hooded' ? 1.8 : 1.6;
+      if (state === 'run' || state === 'strafeL' || state === 'strafeR') act.timeScale = spec.kaykit === 'rogue_hooded' ? 1.32 : 1.24;
+      if (state === 'land') act.timeScale = 1.65;
+      if (state === 'hit' || state === 'hitB') act.timeScale = 1.35;
       actions[state] = act;
     }
     // Start cleanly in idle pose immediately (no T-pose on frame 0)
@@ -445,6 +463,9 @@ export function instantiateHeroGlb(heroId, bundle) {
     actions,
     curAnim: actions.idle ? 'idle' : null,
     lastAtkKey: null,
+    prevAttackT: 99,
+    wasAir: false,
+    landT: 0,
     arms: [
       { hand: weaponSocketL || fallbackL },
       { hand: weaponSocketR || fallbackR },
@@ -489,33 +510,52 @@ export function animateHeroGlb(rig, st) {
   const { dt, t } = st;
 
   if (rig.hasSkeletalAnims && rig.mixer) {
+    // Detect landing transition for crisp Jump_Land squash recovery
+    if (rig.wasAir && !st.air) rig.landT = 0.22;
+    rig.wasAir = !!st.air;
+    if (rig.landT > 0) rig.landT = Math.max(0, rig.landT - dt);
+
+    // Detect fresh attack trigger reliably even on 30 Hz network ticks
+    const newAtk = !!st.attackKey && st.attackT < 0.45 && (st.attackT < rig.prevAttackT - 0.03 || st.attackKey !== rig.lastAtkKey);
+    rig.prevAttackT = st.attackT;
+
     let want = 'idle';
-    let fade = 0.14;
+    let fade = 0.12;
     let forceRestart = false;
 
     if (st.ko) {
       want = 'ko';
-      fade = 0.12;
+      fade = 0.1;
     } else if (st.cheer && rig.actions.cheer) {
       want = 'cheer';
       fade = 0.16;
     } else if (st.hitW > 0.25 && rig.actions.hit) {
       want = rig.jab ? 'hit' : (rig.actions.hitB ? 'hitB' : 'hit');
-      fade = 0.06;
-    } else if (st.attackKey && st.attackT < 0.55) {
-      const atkState = 'atk_' + st.attackKey;
+      fade = 0.05;
+    } else if (st.attackKey && st.attackT < 0.52) {
+      const atkState = st.attackKey === 'basic' && rig.jab && rig.actions.atk_basic_alt
+        ? 'atk_basic_alt'
+        : ('atk_' + st.attackKey);
       want = rig.actions[atkState] ? atkState : (rig.actions.atk_basic ? 'atk_basic' : 'idle');
-      fade = 0.06;
-      if (st.attackT < 0.06 && rig.lastAtkKey !== st.attackKey + ':' + Math.round(st.attackT * 100)) {
-        forceRestart = st.attackT < 0.04;
-      }
+      fade = 0.05;
+      if (newAtk) forceRestart = true;
       rig.lastAtkKey = st.attackKey;
     } else if (st.air) {
       want = st.vy > 1.2 && rig.actions.jump ? 'jump' : (rig.actions.air ? 'air' : (rig.actions.jump ? 'jump' : 'idle'));
+      fade = 0.09;
+    } else if (rig.landT > 0 && st.speed < 2.2 && rig.actions.land) {
+      want = 'land';
+      fade = 0.06;
+    } else if (st.speed > 0.55) {
+      const side = st.side || 0;
+      const absFwd = Math.abs(st.fwd || 0);
+      const absSide = Math.abs(side);
+      if (absSide > absFwd * 1.15 && absSide > 0.8) {
+        want = side > 0 ? (rig.actions.strafeR ? 'strafeR' : 'run') : (rig.actions.strafeL ? 'strafeL' : 'run');
+      } else {
+        want = st.fwd < -0.45 && rig.actions.back ? 'back' : 'run';
+      }
       fade = 0.1;
-    } else if (st.speed > 0.6) {
-      want = st.fwd < -0.45 && rig.actions.back ? 'back' : 'run';
-      fade = 0.12;
     }
 
     if (!rig.actions[want]) want = rig.actions.idle ? 'idle' : Object.keys(rig.actions)[0];

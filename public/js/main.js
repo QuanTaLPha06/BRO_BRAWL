@@ -113,10 +113,17 @@ const FALLBACK_HEROES = {
   },
 };
 
+function heroImg(id) {
+  const m = settings?.models || 'kaykit';
+  if (m === 'heroic' || m === 'procedural') return `/assets/${id}_heroic.png`;
+  if (m === 'kaykit_knight' && id === 'rex') return '/assets/knight.png';
+  return `/assets/${id}.png`;
+}
+
 function heroCard(h, opts = {}) {
   const pct = (v, max) => Math.round(v / max * 100) + '%';
   return `<div class="hero-card ${opts.sel ? 'sel' : ''}" data-hero="${h.id}" ${opts.pick ? 'tabindex="0" role="button"' : ''}>
-    <img src="/assets/${h.id}.png" alt="${h.name}" loading="eager" decoding="async" />
+    <img src="${heroImg(h.id)}" alt="${h.name}" loading="eager" decoding="async" />
     <div class="info">
       <h3>${h.name}</h3><div class="title">${h.title}</div>
       <div class="muted">${h.blurb}</div>
@@ -133,14 +140,21 @@ const keys = new Set();
 const settings = {
   muted: store.get('bb_muted', '0') === '1',
   quality: ['low', 'medium', 'high', 'ultra'].includes(store.get('bb_quality', 'auto')) ? store.get('bb_quality', 'auto') : 'auto',
-  models: ['heroic', 'kaykit', 'kaykit_knight', 'procedural'].includes(store.get('bb_models', 'heroic')) ? store.get('bb_models', 'heroic') : 'heroic',
+  models: ['kaykit', 'kaykit_knight', 'heroic', 'procedural'].includes(store.get('bb_models', 'kaykit')) ? store.get('bb_models', 'kaykit') : 'kaykit',
   fps: store.get('bb_fps', '0') === '1',
 };
 let fpsTimer = null;
+function refreshPortraits() {
+  const heroes = CFG?.heroes || FALLBACK_HEROES;
+  if ($('heroShowcase')) $('heroShowcase').innerHTML = Object.values(heroes).map(h => heroCard(h)).join('');
+  if (lobby) renderLobby();
+  if (match) buildHud();
+}
 function applySettings() {
   try { setMuted(settings.muted); } catch { /* ignore */ }
   safe('setQuality', settings.quality);
   safe('setModelStyle', settings.models);
+  refreshPortraits();
   $('setMute').textContent = settings.muted ? 'Muted' : 'On';
   $('setMute').setAttribute('aria-pressed', String(settings.muted));
   $('setQuality').value = settings.quality;
@@ -389,7 +403,7 @@ function renderLobby() {
     const h = CFG.heroes[p.hero];
     const on = p.connected !== false;
     el.className = 'slot' + (p.ready ? ' ready' : '');
-    el.innerHTML = `<img src="/assets/${h.id}.png" alt="" /><div>
+    el.innerHTML = `<img src="${heroImg(h.id)}" alt="" /><div>
       <div class="muted"><span class="cdot ${on ? 'on' : 'off'}" title="${on ? 'connected' : 'disconnected'}"></span>P${i + 1}${p.id === you ? ' · YOU' : ''}${p.isBot ? ' · AI SWARM' : ''}${on ? '' : ' · RECONNECTING'}</div>
       <div class="nm">${esc(p.name)}</div>
       <div>${h.name} <span class="muted">${h.title}</span></div>
@@ -454,7 +468,7 @@ $('btnToMenu').onclick = () => $('btnLeave').click();
 // ---------- HUD ----------
 function buildHud() {
   match.players.forEach((p, i) => {
-    $('hudP' + i).innerHTML = `<img class="pf" src="/assets/${p.hero}.png" alt="" /><div class="col">
+    $('hudP' + i).innerHTML = `<img class="pf" src="${heroImg(p.hero)}" alt="" /><div class="col">
       <div class="nm">${i === 0 ? 'P1' : 'P2'}<small>${CFG.heroes[p.hero].name}</small>${esc(p.name)}${p.id === you ? ' (you)' : ''}</div>
       <div class="hpbar"><div class="lag"></div><div class="fill"></div><div class="num"></div></div>
       <div class="status">${p.weapon ? '🗡 ' + esc(p.weapon.name) : ''}</div></div>`;
